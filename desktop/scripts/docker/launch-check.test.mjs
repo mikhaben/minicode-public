@@ -37,7 +37,8 @@ test("clear-appimage-magic zeroes only the type 2 magic, which Docker's amd64 bi
   const { mkdtempSync, readFileSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const script = new URL("./clear-appimage-magic.sh", import.meta.url).pathname;
+  const { fileURLToPath } = await import("node:url");
+  const script = fileURLToPath(new URL("./clear-appimage-magic.sh", import.meta.url));
   const dir = mkdtempSync(join(tmpdir(), "magic-"));
   const image = join(dir, "tool.AppImage");
   writeFileSync(image, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0, 0x41, 0x49, 0x02, 0, 9, 9]));
