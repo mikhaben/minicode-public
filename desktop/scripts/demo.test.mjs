@@ -81,12 +81,12 @@ function desktopRun(env, extra = {}, mockProgram = FAKE_MOCK) {
 test("arguments default to Minicode's desktop agents case and refuse what the apps do not have before anything starts", () => {
   assert.deepEqual(parseDemoArgs([], "darwin"), { app: "minicode", platform: "desktop", case: "agents" });
   assert.deepEqual(parseDemoArgs(["--app", "minibot"], "linux"), { app: "minibot", platform: "desktop", case: "populated" });
-  assert.deepEqual(parseDemoArgs(["--app", "minibot", "--platform", "android", "--case", "approval", "--device", "emulator-5554"], "darwin"), { app: "minibot", platform: "android", case: "approval", device: "emulator-5554" });
+  assert.deepEqual(parseDemoArgs(["--app", "minibot", "--platform", "android", "--case", "turn-error", "--device", "emulator-5554"], "darwin"), { app: "minibot", platform: "android", case: "turn-error", device: "emulator-5554" });
   const refused = [
     [["--app", "other"], /unknown --app other/],
     [["--platform", "android"], /Minicode has no android app; its platforms: desktop, ios/],
     [["--case", "streaming"], /unknown Minicode case streaming/],
-    [["--app", "minibot", "--platform", "ios", "--case", "streaming"], /MiniBot case streaming has no ios version; ios cases: populated, approval/],
+    [["--app", "minibot", "--platform", "ios", "--case", "streaming"], /MiniBot case streaming has no ios version; ios cases: populated, agent-status-working/],
     [["--case", "visuals", "--platform", "ios"], /Minicode case visuals has no ios version/],
     [["--platform", "ios", "--bin", "/tmp/x"], /--bin names a desktop binary/],
     [["--device", "x"], /--device applies only to --platform ios or android/],
@@ -238,9 +238,9 @@ test("Metro exiting closes the emulator's app and its port reverse; no device me
     "adb devices": { code: 0, stdout: "List of devices attached\nemulator-5554\tdevice\n", stderr: "" },
     "adb -s emulator-5554 shell pm path": { code: 0, stdout: "package:/data/app/base.apk\n", stderr: "" },
   });
-  assert.equal(await runPhone({ app: "minibot", platform: "android", case: "approval", device: "emulator-5554" }, { ...phone.deps, port }), 1);
+  assert.equal(await runPhone({ app: "minibot", platform: "android", case: "turn-error", device: "emulator-5554" }, { ...phone.deps, port }), 1);
   assert.deepEqual(phone.calls.slice(2), [
-    `metro start --localhost --port ${port} host-mock:agent-status-approval`,
+    `metro start --localhost --port ${port} host-mock:turn-error`,
     `adb -s emulator-5554 reverse tcp:8081 tcp:${port}`,
     "adb -s emulator-5554 shell am start -S -n com.mikeben.minibot.public/.MainActivity",
     "adb -s emulator-5554 shell am force-stop com.mikeben.minibot.public",

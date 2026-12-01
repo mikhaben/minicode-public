@@ -30,7 +30,7 @@ export const CASES = {
   minibot: {
     populated: { about: "sample machines and conversations", desktop: ["--minibot", "populated"], phone: "populated" },
     agents: { about: "the home chat with running sub-agents", desktop: ["--minibot", "agents"] },
-    approval: { about: "a tool call waiting for Allow or Deny", desktop: ["--minibot", "approval"], phone: "agent-status-approval" },
+    approval: { about: "a tool call waiting for Allow or Deny", desktop: ["--minibot", "approval"] },
     streaming: { about: "a reply that is still streaming", desktop: ["--minibot", "streaming"] },
     "agent-status-working": { about: "the agent working on a tool call", desktop: ["--minibot", "agent-status-working"], phone: "agent-status-working" },
     "agent-status-question": { about: "the agent waiting on a question", desktop: ["--minibot", "agent-status-question"], phone: "agent-status-question" },
@@ -193,7 +193,7 @@ export async function waitForMetro({ metro, port, projectRoot, startMs = METRO_S
   while (Date.now() < deadline) {
     if (!metro.running()) throw new Error(`Metro exited before it was ready: ${output().trim().split("\n").slice(-3).join(" | ")}`);
     try {
-      const response = await fetch(`http://127.0.0.1:${port}/status`, { signal: AbortSignal.timeout(PROBE_MS) });
+      const response = await fetch(`http://localhost:${port}/status`, { signal: AbortSignal.timeout(PROBE_MS) });
       const body = await response.text();
       const header = response.headers.get("x-react-native-project-root");
       const root = header === null ? undefined : realpathSync(decodeURI(header));
@@ -206,7 +206,7 @@ export async function waitForMetro({ metro, port, projectRoot, startMs = METRO_S
     }
     await sleep(POLL_MS);
   }
-  throw new Error(`Metro on port ${port} was not ready within METRO_START_MS=${startMs} (${last})`);
+  throw new Error(`Metro on port ${port} was not ready within METRO_START_MS=${startMs} (${last}): ${output().trim().split("\n").slice(-3).join(" | ")}`);
 }
 
 function deviceCommands(platform, device, id, port) {
