@@ -1,8 +1,8 @@
 import * as SecureStore from 'expo-secure-store';
 import type { HostDataSource, HostStatus } from '@minicode/host';
-import type { Connector } from '@minicode/host/connector';
 import type { PairedHost } from '@minicode/host/pairing';
 import { closeHostRuntime, setMachines, startHostRuntime } from '../app/hostRuntime';
+import { mockConnector } from '../app/source.synthetic';
 import { machineCaches } from '../data/clientRuntime';
 import { modelCatalogs } from '../data/modelCatalog';
 import { loadPrefsSync, updatePrefs } from '../data/prefs';
@@ -10,10 +10,6 @@ import { loadPrefsSync, updatePrefs } from '../data/prefs';
 /** The mock host's own environment id (`createMockHost` without `environmentId`). */
 export const MOCK_MACHINE = 'mock-local';
 
-/** A mock host as a machine's connector: as open as the mock, with nothing to dial. */
-export function mockConnector(source: HostDataSource): Connector {
-  return Object.assign(Object.create(source) as HostDataSource, { reconnect() {}, wake() {}, suspend() {}, lastHeard: () => undefined, setOnline() {}, close() {}, uncertainCommands: () => [], adoptUncertain() {}, discard() {} });
-}
 export function mockCredential(environmentId: string): PairedHost {
   return { deviceId: `phone-${environmentId}`, deviceToken: `token-${environmentId}`, environmentId, baseUrl: `https://${environmentId}.test`, name: environmentId };
 }

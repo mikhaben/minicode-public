@@ -4,6 +4,7 @@ import { registerBackgroundPushTask } from '@minicode/platform-native';
 import { setMachines, startHostRuntime, wakeInBackground } from '../app/hostRuntime';
 import { machineUnpaired, peekMachineCredentials } from '../data/machineList';
 import { loadPrefsSync } from '../data/prefs';
+import { SYNTHETIC_CASE } from '../app/sourceMode';
 import { startWidgetSnapshots, widgetWriter, type WidgetWriter } from './writer';
 
 /**
@@ -85,6 +86,7 @@ let headless: Promise<WidgetWriter | undefined> | undefined;
  * starts nothing: the widgets would show that machine offline. The next run tries again.
  */
 function backgroundWriter(): Promise<WidgetWriter | undefined> {
+  if (SYNTHETIC_CASE !== undefined) return Promise.resolve(undefined);
   const running = widgetWriter();
   if (running) return Promise.resolve(running);
   headless ??= (async () => {

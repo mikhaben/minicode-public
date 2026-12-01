@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from 'react';
-import * as SecureStore from 'expo-secure-store';
 import { CommonActions, StackActions } from '@react-navigation/native';
 import { unregisterPush } from '@minicode/client';
 import { withMachineEvent, type MachineEvent } from '@minicode/core';
@@ -9,7 +8,7 @@ import { machineConnection } from '../app/hostRuntime';
 import { navigationRef } from '../app/AppNavigator';
 import type { MachineWork } from './commands';
 import { prefsSnapshot, savedPrefsUnreadable, subscribePrefs, updatePrefs } from './prefs';
-import { credentialRepository, deleteToken, readToken, saveToken, type MachineToken, type SecureStorage } from './pairedHosts';
+import { credentialRepository, deleteToken, readToken, saveToken, secureStorage, type MachineToken, type SecureStorage } from './pairedHosts';
 import { disposeMachineData, sweepMachineData } from './sourceData';
 
 /**
@@ -38,7 +37,7 @@ function writeMachines(change: (machines: readonly SavedMachine[]) => readonly S
  * pairing, so the machine continues this iPhone's device record and history (root D07). Calls
  * that overlap share one read, so two pairings never create two keys.
  */
-export function deviceKey(storage: SecureStorage = SecureStore): Promise<string> {
+export function deviceKey(storage: SecureStorage = secureStorage): Promise<string> {
   return credentialRepository(storage).deviceKey();
 }
 
@@ -54,7 +53,7 @@ function tokensChanged() { for (const listener of [...tokenListeners]) listener(
  * Access ended (part 3 I-D4). A disconnect that still can't finish stays `disconnecting`, to retry
  * from its page, and never holds back the other machines.
  */
-export async function loadMachineTokens(storage: SecureStorage = SecureStore): Promise<void> {
+export async function loadMachineTokens(storage: SecureStorage = secureStorage): Promise<void> {
   tokens.clear();
   const read: { machine: SavedMachine; token: MachineToken | undefined }[] = [];
   for (const machine of savedMachines()) read.push({ machine, token: await readToken(machine.environmentId, storage) });
@@ -84,7 +83,7 @@ export function machineCredentials(): PairedHost[] {
  * machine and is never taken for an ended pairing, as `loadMachineTokens` takes a missing one;
  * `complete` is false then.
  */
-export async function peekMachineCredentials(storage: SecureStorage = SecureStore): Promise<{ credentials: PairedHost[]; complete: boolean }> {
+export async function peekMachineCredentials(storage: SecureStorage = secureStorage): Promise<{ credentials: PairedHost[]; complete: boolean }> {
   const credentials: PairedHost[] = [];
   let complete = true;
   for (const machine of savedMachines()) {
@@ -139,7 +138,7 @@ export type SaveResult = { kind: 'saved' } | { kind: 'confirm'; name: string; wo
  * (root E29), it answers `confirm` and saves nothing until the caller confirms.
  */
 export async function savePairing(paired: PairedHost, work: MachineWorkStore, options: { confirmed?: boolean; storage?: SecureStorage } = {}): Promise<SaveResult> {
-  const storage = options.storage ?? SecureStore;
+  const storage = options.storage ?? secureStorage;
   const replaced = savedMachines().filter(machine => machine.environmentId !== paired.environmentId && machine.baseUrl === paired.baseUrl);
   const [named] = replaced;
   if (!options.confirmed && named) {
@@ -239,7 +238,7 @@ async function revokeSelf(environmentId: string, deviceId: string) {
 
 export type DisconnectResult = { kind: 'disconnected' } | { kind: 'confirm'; work: MachineWork };
 export async function disconnectMachine(environmentId: string, client: { machineWork(machine: string): MachineWork }, options: { confirmed?: boolean; storage?: SecureStorage } = {}): Promise<DisconnectResult> {
-  const storage = options.storage ?? SecureStore;
+  const storage = options.storage ?? secureStorage;
   const machine = savedMachines().find(item => item.environmentId === environmentId);
   if (!machine || machine.state === 'disconnected') return { kind: 'disconnected' };
   if (machine.state === 'paired' && !options.confirmed) {
@@ -267,7 +266,7 @@ export async function disconnectMachine(environmentId: string, client: { machine
  * a connection that dialed with a token this iPhone has since replaced, by a pairing it started, is
  * that pairing's own and changes nothing (root D07).
  */
-export async function machineUnpaired(environmentId: string, live: boolean, deviceToken?: string, storage: SecureStorage = SecureStore): Promise<void> {
+export async function machineUnpaired(environmentId: string, live: boolean, deviceToken?: string, storage: SecureStorage = secureStorage): Promise<void> {
   while (pairings.size) await Promise.allSettled([...pairings]);
   const current = tokens.get(environmentId);
   if (deviceToken !== undefined && current && current.deviceToken !== deviceToken) return;

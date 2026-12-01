@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
-import { Directory, File, Paths } from 'expo-file-system';
+import { Directory, File } from 'expo-file-system';
+import { storageRoot } from '../app/sourceMode';
 import { host } from '@minicode/host';
 import { FILE_PREVIEW_IMAGE_BYTES, readBlob } from '@minicode/core';
 import type { ImageRef } from '@minicode/protocol';
@@ -40,7 +41,7 @@ const touched = new Map<string, number>();
 let touchSeq = 0;
 let evictionPending = false;
 
-function blobDirectory(machineKey: MachineKey) { return new Directory(Paths.cache, 'blobs', hashString(machineKey)); }
+function blobDirectory(machineKey: MachineKey) { return new Directory(storageRoot('cache'), 'blobs', hashString(machineKey)); }
 export function blobFile(machineKey: MachineKey, blobId: string) { return new File(blobDirectory(machineKey), blobId); }
 function partFile(machineKey: MachineKey, blobId: string) { return new File(blobDirectory(machineKey), `${blobId}.part`); }
 function touch(uri: string) { touched.delete(uri); touched.set(uri, ++touchSeq); }
@@ -193,7 +194,7 @@ export function useBlobImage(machineKey: MachineKey, ref: CachedImageRef): BlobI
  * no read is writing. Files of this run rank by last use, older ones by modification time.
  */
 export function evictBlobCache(cap = BLOB_CACHE_BYTES) {
-  const root = new Directory(Paths.cache, 'blobs');
+  const root = new Directory(storageRoot('cache'), 'blobs');
   if (!root.exists) return;
   const writing = new Set([...entries.values()].filter(entry => entry.reading).map(entry => partFile(entry.machineKey, entry.fileId).uri));
   const files: { file: File; size: number; seq: number; time: number }[] = [];
