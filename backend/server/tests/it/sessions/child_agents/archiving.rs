@@ -319,9 +319,11 @@ async fn a_stale_cancel_does_not_settle_a_different_recovered_run() {
 
 #[tokio::test]
 async fn a_recovered_cancel_replays_before_and_after_a_later_turn_starts() {
+    let later_turn = || vec![submit(), delta("Still working")];
     let harness = ScriptedHarness::new(Vec::new())
         .then(vec![submit(), completed()])
-        .then(vec![submit()]);
+        .then(later_turn())
+        .then(later_turn());
     let engine = engine(harness).await;
     let (parent, child) = stopped_child_left_running(&engine, true).await;
     let params = json!({ "sessionId": child });
@@ -336,8 +338,8 @@ async fn a_recovered_cancel_replays_before_and_after_a_later_turn_starts() {
     assert_eq!(before.revision, receipt.revision);
     task(&engine, &parent, &child, "later-turn", "Keep working").await;
     let running = engine
-        .until(&child, "the later turn runs", |value| {
-            value.status == SessionStatus::Running
+        .until(&child, "the harness admitted the later turn", |value| {
+            value.status == SessionStatus::Running && said(value) == "Still working"
         })
         .await;
     let after = engine

@@ -21,7 +21,7 @@ use minicode_sessions::ports::{AgentLedger, PromptContext, PromptPreparer};
 use minicode_testkit::{Call, Gate, ScriptStep, ScriptedHarness};
 use serde_json::json;
 
-use super::{Engine, Fixture, Wiring, completed, submits};
+use super::{Engine, Fixture, Wiring, completed, said, submits};
 
 mod archiving;
 mod deletion;
