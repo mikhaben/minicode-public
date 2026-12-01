@@ -8,7 +8,7 @@ Installed builds use live paired machines and never fall back to fixtures. Devel
 
 For an onboarded empty home, open `minibot-public://dev?source=host-mock&case=home` after Metro loads. `EXPO_PUBLIC_MINIBOT_SOURCE=host-mock` selects it at startup; `EXPO_PUBLIC_MINIBOT_CASE` selects the case. `source=demo` and `scenario=needs-you` select the separate fixture demo. Release builds ignore development selectors.
 
-Synthetic sources inject fake camera/photos/files, pairing links and system actions. They never use the real credential store, clipboard, camera, service or backend. Explicit loading/uncertain cases remain held until an action releases them, not until a timeout invents success. Neither synthetic nor demo checks establish real native permissions, network or credential behavior.
+Synthetic sources inject fake camera/photos/files, pairing links and system actions. They never use the real credential store, clipboard, camera, service, backend, push token or the installed app's caches, drafts and queued sends. Explicit loading/uncertain cases remain held until an action releases them, not until a timeout invents success. Neither synthetic nor demo checks establish real native permissions, network or credential behavior.
 
 [Shared MiniBot rules](../../packages/minibot/src/index.ts) own home/session activity, reports, routines and machine state. Device presentation remains phone-owned. Live unsupported settings/cards are not fixture-backed controls; development-only previews stay visibly unsaved with backend actions disabled.
 

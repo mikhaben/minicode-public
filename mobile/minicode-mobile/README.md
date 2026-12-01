@@ -1,6 +1,6 @@
 # Minicode for iPhone
 
-The iOS client connects to every paired machine at once. Installed builds have no demo source; tests serve synthetic paired machines. Read [the root instructions](../../AGENTS.md) for ownership/safety, [DEV.md](../../DEV.md#build-the-phone-apps-for-your-devices) for device builds, and [the feature map](../../docs/features/README.md) for cross-platform behavior.
+The iOS client connects to every paired machine at once. Installed builds have no demo source. A development Metro started with `EXPO_PUBLIC_MINICODE_SOURCE=host-mock` (and `EXPO_PUBLIC_MINICODE_CASE=agents|demo|empty`) serves one sample machine instead; `pnpm demo --app minicode --platform ios` sets this up ([DEV.md](../../DEV.md#open-the-apps-on-sample-data)). Tests serve synthetic paired machines. Read [the root instructions](../../AGENTS.md) for ownership/safety, [DEV.md](../../DEV.md#build-the-phone-apps-for-your-devices) for device builds, and [the feature map](../../docs/features/README.md) for cross-platform behavior.
 
 ## Runtime and limits
 

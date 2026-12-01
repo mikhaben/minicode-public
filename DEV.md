@@ -65,6 +65,28 @@ Replay owns ephemeral daemon/app roots and a fake harness. It never opens a wind
 
 Install `cargo-nextest` for both Rust gates. Run the three gates one at a time on a shared machine.
 
+## Open the apps on sample data
+
+`pnpm demo` opens an app on fictional sessions for screenshots and recordings. Nothing reaches a real machine, account or saved setting.
+
+```sh
+pnpm demo --list
+pnpm demo                                   # Minicode desktop, agents case
+pnpm demo --app minibot --case approval     # MiniBot desktop
+```
+
+The desktop apps run from `desktop/target/release`; build them once with `(cd desktop && cargo build --release --locked --bin minicode-native --bin minibot-native)`, or pass `--bin`. Each run starts the mock server, gives the app a new temporary data root, and deletes it when the window closes or you press Ctrl-C. Notifications and the dock badge stay silent. Running again starts from the fixtures.
+
+The phones use their installed debug build. Build and install it on a simulator or emulator once, without Expo's Metro:
+
+```sh
+pnpm --filter @minicode/minicode-mobile exec expo run:ios --no-bundler --device <simulator>
+pnpm --filter @minicode/minibot-mobile exec expo run:ios --no-bundler --device <simulator>
+pnpm --filter @minicode/minibot-mobile exec expo run:android --no-bundler --device <emulator>
+```
+
+Then `pnpm demo --app minicode --platform ios --device <simulator udid>` starts Metro for that app with its sample source and restarts the app on it; MiniBot takes `--platform ios` or `android`, and Android needs an emulator serial such as `emulator-5554`, whose port 8081 the launcher forwards to its Metro. Without `--device`, the launcher prints the command that opens the app. It refuses a Metro port that is already in use instead of sharing it, and never opens a physical phone. To reset, relaunch the app or reload JavaScript; Ctrl-C closes the app, then Metro. Sample data lives in memory and in a folder of the app's caches that each start empties; the installed app's machines, tokens, drafts and caches are never read.
+
 ## CI verification
 
 The [CI workflow](.github/workflows/ci.yml) checks the proposed merge for PRs into `develop` and `main`. It also checks the resulting commit when either branch advances. In GitHub Actions, select **CI** and then **Run workflow** to run the same gates on demand.
@@ -87,7 +109,7 @@ CI has read-only repository access and uses no signing secrets. PRs can restore 
 pnpm --filter @minicode/minicode-mobile exec expo run:ios
 ```
 
-Expo generates `mobile/minicode-mobile/ios/`, installs native dependencies, builds the app, and launches it in the Simulator with Metro. The app has no mock data: it starts with no machine and offers Add a machine. Pair it with a running daemon (Pair a device in the desktop's Settings → Connections shows a QR code and a link) to see sessions. Generated `ios/` files are ignored; change the app's Expo config or source instead. See [the mobile README](mobile/minicode-mobile/README.md) for the current feature limits and build-only commands.
+Expo generates `mobile/minicode-mobile/ios/`, installs native dependencies, builds the app, and launches it in the Simulator with Metro. It starts with no machine and offers Add a machine; for sample sessions, see [Open the apps on sample data](#open-the-apps-on-sample-data). Pair it with a running daemon (Pair a device in the desktop's Settings → Connections shows a QR code and a link) to see sessions. Generated `ios/` files are ignored; change the app's Expo config or source instead. See [the mobile README](mobile/minicode-mobile/README.md) for the current feature limits and build-only commands.
 
 ## Run MiniBot
 
