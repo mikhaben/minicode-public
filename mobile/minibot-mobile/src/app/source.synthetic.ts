@@ -53,7 +53,6 @@ const SYNTHETIC_WEEK: Block[] = [
 const SYNTHETIC_DEVICE = 'synthetic-iphone';
 const SYNTHETIC_CACHES = new Directory(Paths.cache, 'minibot-synthetic');
 let syntheticRuntimes = 0;
-/** Caches in a folder of their own per runtime, so a synthetic start never sweeps or reads the installed app's queued sends, drafts or lists. The first runtime of a JavaScript boot removes earlier runs' folders. */
 function syntheticCaches() {
   if (syntheticRuntimes++ === 0 && SYNTHETIC_CACHES.exists) SYNTHETIC_CACHES.delete();
   const folder = new Directory(SYNTHETIC_CACHES, `runtime-${syntheticRuntimes}`), roots = { cache: new Directory(folder, 'cache'), document: new Directory(folder, 'documents') };
