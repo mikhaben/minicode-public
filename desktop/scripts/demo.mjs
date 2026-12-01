@@ -1,11 +1,14 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { startMockServer } from "../parity/compare.mjs";
-import { launchGroup } from "./process-group.mjs";
+import { launchGroup, runGroup } from "./process-group.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const REPOSITORY = resolve(here, "..", "..");
@@ -38,6 +41,16 @@ export const CASES = {
     "no-machines": { about: "first start with no paired machine", desktop: ["--minibot", "no-machines"], phone: "no-machines" },
   },
 };
+
+export const PHONES = {
+  minicode: { package: "@minicode/minicode-mobile", dir: "mobile/minicode-mobile", port: 8081, config: "MINICODE", env: (name) => ({ EXPO_PUBLIC_MINICODE_SOURCE: "host-mock", EXPO_PUBLIC_MINICODE_CASE: name }) },
+  minibot: { package: "@minicode/minibot-mobile", dir: "mobile/minibot-mobile", port: 8082, config: "MINIBOT", env: (name) => ({ EXPO_PUBLIC_MINIBOT_SOURCE: "host-mock", EXPO_PUBLIC_MINIBOT_CASE: name }) },
+};
+export const METRO_START_MS = 180_000;
+export const DEVICE_COMMAND_MS = 60_000;
+const LOOPBACKS = ["127.0.0.1", "::1"];
+const PROBE_MS = 1_000;
+const POLL_MS = 250;
 
 export class DemoUsageError extends Error {}
 
@@ -149,6 +162,131 @@ export async function runDesktop(choice, { signal, startMock = startMockServer, 
   }
 }
 
+export function phoneIdentity(app, repository = REPOSITORY) {
+  const dir = join(repository, PHONES[app].dir);
+  const { expoBuildConfig } = createRequire(import.meta.url)(join(repository, "scripts", "expo-build-config.cjs"));
+  const config = expoBuildConfig(JSON.parse(readFileSync(join(dir, "app.json"), "utf8")).expo, dir, PHONES[app].config);
+  return { dir, ios: config.ios?.bundleIdentifier, android: config.android?.package };
+}
+
+export function portAnswers(port, host) {
+  return new Promise((resolveProbe) => {
+    const socket = connect({ port, host });
+    const done = (answered) => { socket.destroy(); resolveProbe(answered); };
+    socket.setTimeout(PROBE_MS, () => done(false));
+    socket.once("connect", () => done(true));
+    socket.once("error", () => done(false));
+  });
+}
+
+export async function refuseBusyPort(port, probe = portAnswers) {
+  for (const host of LOOPBACKS) {
+    if (await probe(port, host)) throw new DemoUsageError(`port ${port} already answers on ${host}; the demo never reuses another Metro or moves to another port. Stop that process and run again.`);
+  }
+}
+
+export async function waitForMetro({ metro, port, projectRoot, startMs = METRO_START_MS, output = () => "" }) {
+  const expected = realpathSync(projectRoot);
+  const deadline = Date.now() + startMs;
+  let last = "no answer yet";
+  while (Date.now() < deadline) {
+    if (!metro.running()) throw new Error(`Metro exited before it was ready: ${output().trim().split("\n").slice(-3).join(" | ")}`);
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/status`, { signal: AbortSignal.timeout(PROBE_MS) });
+      const body = await response.text();
+      const header = response.headers.get("x-react-native-project-root");
+      const root = header === null ? undefined : realpathSync(decodeURI(header));
+      if (body === "packager-status:running" && root === expected) return;
+      if (body === "packager-status:running") throw new Error(`port ${port} serves Metro for ${header ?? "an unnamed project"}, not ${expected}`);
+      last = `status answered ${JSON.stringify(body.slice(0, 80))}`;
+    } catch (error) {
+      if (error.message.startsWith(`port ${port} serves`)) throw error;
+      last = error.message;
+    }
+    await sleep(POLL_MS);
+  }
+  throw new Error(`Metro on port ${port} was not ready within METRO_START_MS=${startMs} (${last})`);
+}
+
+function deviceCommands(platform, device, id, port) {
+  if (platform === "ios") return {
+    check: [["xcrun", ["simctl", "get_app_container", device, id, "app"]]],
+    open: [["xcrun", ["simctl", "launch", "--terminate-running-process", device, id, "-RCT_jsLocation", `localhost:${port}`]]],
+    close: [["xcrun", ["simctl", "terminate", device, id]]],
+  };
+  return {
+    check: [["adb", ["-s", device, "shell", "pm", "path", id]]],
+    open: [["adb", ["-s", device, "reverse", `tcp:${port}`, `tcp:${port}`]], ["adb", ["-s", device, "shell", "am", "start", "-S", "-n", `${id}/.MainActivity`]]],
+    close: [["adb", ["-s", device, "shell", "am", "force-stop", id]], ["adb", ["-s", device, "reverse", "--remove", `tcp:${port}`]]],
+  };
+}
+
+const commandLine = ([program, args]) => [program, ...args].join(" ");
+
+async function confirmDevice(platform, device, run) {
+  if (platform === "ios") {
+    const listed = await run("xcrun", ["simctl", "list", "devices", "booted", "--json"], { timeoutMs: DEVICE_COMMAND_MS });
+    const booted = listed.code === 0 ? Object.values(JSON.parse(listed.stdout).devices).flat() : [];
+    if (!booted.some((entry) => entry.udid === device)) throw new DemoUsageError(`--device ${device} is not a booted iOS Simulator; boot one and pass its UDID from \`xcrun simctl list devices booted\`. Physical iPhones are not opened by the demo.`);
+    return;
+  }
+  if (!/^emulator-\d+$/.test(device)) throw new DemoUsageError(`--device ${device} is not an Android emulator serial (emulator-<port>); physical phones are not opened by the demo`);
+  const listed = await run("adb", ["devices"], { timeoutMs: DEVICE_COMMAND_MS });
+  if (!listed.stdout.split("\n").some((line) => line.trim() === `${device}\tdevice`)) throw new DemoUsageError(`--device ${device} is not an attached, ready emulator in \`adb devices\``);
+}
+
+async function runAll(commands, run) {
+  for (const command of commands) {
+    const result = await run(command[0], command[1], { timeoutMs: DEVICE_COMMAND_MS });
+    if (result.code !== 0) throw new Error(`${commandLine(command)} exited ${result.code}: ${(result.stderr || result.stdout).trim().split("\n").slice(-2).join(" | ")}`);
+  }
+}
+
+export async function runPhone(choice, { signal, launch = launchGroup, run = runGroup, probe = portAnswers, ready = waitForMetro, log = console.log, repository = REPOSITORY, port = PHONES[choice.app].port } = {}) {
+  const { label } = APPS[choice.app];
+  const phone = PHONES[choice.app];
+  const identity = phoneIdentity(choice.app, repository);
+  const id = identity[choice.platform];
+  const expo = join(identity.dir, "node_modules", ".bin", "expo");
+  if (!existsSync(expo)) throw new DemoUsageError(`no Expo CLI at ${expo}; run pnpm install --frozen-lockfile from the repository root first`);
+  const build = `pnpm --filter ${phone.package} exec expo run:${choice.platform} --no-bundler --port ${port}${choice.platform === "ios" ? " --device <simulator name or udid>" : " --device <emulator>"}`;
+  const commands = choice.device === undefined ? undefined : deviceCommands(choice.platform, choice.device, id, port);
+  if (commands) {
+    await confirmDevice(choice.platform, choice.device, run);
+    const installed = await run(commands.check[0][0], commands.check[0][1], { timeoutMs: DEVICE_COMMAND_MS });
+    if (installed.code !== 0 || (choice.platform === "android" && !installed.stdout.startsWith("package:"))) throw new DemoUsageError(`${label}'s debug app ${id} is not installed on ${choice.device}; build and install it once: ${build}`);
+  }
+  await refuseBusyPort(port, probe);
+  if (signal?.aborted) return 130;
+  let output = "";
+  const metro = launch(expo, ["start", "--localhost", "--port", String(port)], {
+    cwd: identity.dir,
+    env: { ...process.env, EXPO_OFFLINE: "1", EXPO_NO_TELEMETRY: "1", ...phone.env(CASES[choice.app][choice.case].phone) },
+  });
+  metro.child.stdout?.on("data", (chunk) => { output += chunk; });
+  metro.child.stderr?.on("data", (chunk) => { output += chunk; });
+  let opened = false;
+  try {
+    await Promise.race([ready({ metro, port, projectRoot: identity.dir, output: () => output }), ...(signal ? [aborted(signal).then(() => { throw new DemoUsageError("stopped before Metro was ready"); })] : [])]);
+    if (commands) {
+      opened = true;
+      await runAll(commands.open, run);
+    }
+    log(`${label} ${choice.platform} sample data, case ${choice.case}: Metro serves it on http://localhost:${port} for ${identity.dir}.`);
+    if (commands) log(`Opened ${id} on ${choice.device}. Reset: relaunch the app or reload JavaScript. Quit: Ctrl-C here.`);
+    else log(`Open it on a simulator or emulator where the debug app is installed (build once: ${build}):\n  ${deviceCommands(choice.platform, "<device>", id, port).open.map(commandLine).join("\n  ")}\nor run again with --device <device>. Reset: relaunch the app or reload JavaScript. Quit: Ctrl-C here.`);
+    const ended = await Promise.race([metro.exited, ...(signal ? [aborted(signal).then(() => undefined)] : [])]);
+    if (ended === undefined) return 130;
+    log(`Metro exited ${ended.code ?? ended.signal}: ${output.trim().split("\n").slice(-3).join(" | ")}`);
+    return 1;
+  } finally {
+    await settle([
+      async () => { if (opened) await runAll(commands.close, run); },
+      async () => { await metro.stop(); },
+    ]);
+  }
+}
+
 async function main(argv) {
   let choice;
   try {
@@ -169,8 +307,9 @@ async function main(argv) {
   const controller = new AbortController();
   for (const name of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(name, () => controller.abort());
   try {
-    return await runDesktop(choice, { signal: controller.signal });
+    return await (choice.platform === "desktop" ? runDesktop : runPhone)(choice, { signal: controller.signal });
   } catch (error) {
+    if (controller.signal.aborted) return 130;
     console.error(error.message);
     return error instanceof DemoUsageError ? 2 : 1;
   }
