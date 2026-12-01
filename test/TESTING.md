@@ -17,7 +17,7 @@ The host's Vitest pool is capped at two workers: constructing stress worlds acro
 
 ## GitHub Actions
 
-From the root, run `actionlint .github/workflows/*.yml` and compare the required check names in the [branch ruleset](../.github/rulesets/protected-branches.json) with the PR jobs in [CI](../.github/workflows/ci.yml). `node --test scripts/run-gate.test.mjs desktop/scripts/release-plan.test.mjs` checks gate failure reporting and release eligibility with synthetic inputs. Hosted runner qualification requires an Actions run. See [CI verification](../DEV.md#ci-verification).
+From the root, run `actionlint .github/workflows/*.yml` and compare the required check names in the [branch ruleset](../.github/rulesets/protected-branches.json) with the PR jobs in [CI](../.github/workflows/ci.yml). `node --test scripts/run-gate.test.mjs desktop/scripts/release-plan.test.mjs` checks gate failure reporting, that `pnpm test` runs one package suite at a time, and release eligibility with synthetic inputs. Hosted runner qualification requires an Actions run. See [CI verification](../DEV.md#ci-verification).
 
 ## Targets
 

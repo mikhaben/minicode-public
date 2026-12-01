@@ -113,12 +113,50 @@ jobs:
         if: matrix.command == 'check:native'
         working-directory: desktop
         run: cargo install --locked cargo-nextest --version "=$NEXTEST_VERSION"
+      - name: Start sampling the runner's memory every 15 seconds
+        if: matrix.command == 'check'
+        shell: bash
+        run: |
+          nohup bash -c '
+            log=$1 stop=$2 deadline=$((SECONDS + 90 * 60))
+            sample() {
+              {
+                date -u +%FT%TZ
+                sysctl -n vm.swapusage
+                memory_pressure -Q | grep percentage
+                vm_stat | grep -E "Pages (free|active|inactive|wired down|occupied by compressor)|Pageouts|Swapins|Swapouts"
+                ps -axo pid=,ppid=,rss=,etime=,args= | awk "/[n]ode /" | cut -c1-200
+                echo
+              } >> "$log"
+            }
+            while [[ ! -e $stop ]] && (( SECONDS < deadline )); do sample; sleep 15; done
+            sample
+          ' memory-sampler "$RUNNER_TEMP/memory.log" "$RUNNER_TEMP/memory.stop" > /dev/null 2>&1 &
+          echo "MEMORY_SAMPLER_PID=$!" >> "$GITHUB_ENV"
       - name: Run the gate
         id: gate
         shell: bash
         env:
           GATE: ${{ matrix.command }}
         run: pnpm "$GATE" 2>&1 | tee "$RUNNER_TEMP/gate.log"
+      - name: Stop sampling the runner's memory
+        if: ${{ always() && env.MEMORY_SAMPLER_PID != '' }}
+        shell: bash
+        run: |
+          touch "$RUNNER_TEMP/memory.stop"
+          for _ in $(seq 30); do kill -0 "$MEMORY_SAMPLER_PID" 2> /dev/null || break; sleep 1; done
+          if kill -0 "$MEMORY_SAMPLER_PID" 2> /dev/null; then
+            kill "$MEMORY_SAMPLER_PID"
+            echo "The memory sampler was still running 30 s after the stop request and was killed." >&2
+          fi
+          awk '/^total = / { used = $6 + 0; if (used > peak) peak = used } /percentage/ { free = $NF + 0; if (low == "" || free < low) low = free } END { printf "peak swap used: %.0f MiB; lowest free memory: %s%%\n", peak, low }' "$RUNNER_TEMP/memory.log"
+      - name: Retain the runner memory log
+        if: ${{ always() && env.MEMORY_SAMPLER_PID != '' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: macos-workspace-memory
+          path: ${{ runner.temp }}/memory.log
+          retention-days: 7
       - name: Report native runner disk usage
         if: ${{ !cancelled() && matrix.command == 'check:native' }}
         run: df -h "$GITHUB_WORKSPACE"

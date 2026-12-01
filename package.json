@@ -4,7 +4,7 @@
   "packageManager": "pnpm@11.20.0",
   "scripts": {
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test",
+    "test": "pnpm -r --workspace-concurrency=1 test",
     "test:process": "pnpm --filter @minicode/desktop-replay test:process",
     "build": "pnpm --filter @minicode/desktop build",
     "check:catalog": "node scripts/check-catalog.mjs",

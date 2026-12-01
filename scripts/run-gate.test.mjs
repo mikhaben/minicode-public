@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { GATES, runGate, spawnStep } from './run-gate.mjs';
+
+const repository = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 const scripted = codes => {
   const ran = [];
@@ -72,4 +76,31 @@ test('a real step reports its exit code, a signal, and a command that cannot sta
   assert.deepEqual(await spawnStep({ run: [process.execPath, '-e', 'process.exit(3)'] }, root), { code: 3, signal: null, interrupted: undefined });
   assert.equal((await spawnStep({ run: [process.execPath, '-e', 'process.kill(process.pid, "SIGKILL")'] }, root)).signal, 'SIGKILL');
   assert.equal((await spawnStep({ run: ['run-gate-missing-command'] }, root)).code, 127);
+});
+
+test("the check gate's test step runs one package's suite at a time, so the phone suites never share the runner", () => {
+  const root = mkdtempSync(join(tmpdir(), 'run-gate-test-step-'));
+  const record = join(root, 'suites.log');
+  const { test: script } = JSON.parse(readFileSync(join(repository, 'package.json'), 'utf8')).scripts;
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'test-step-probe', private: true, scripts: { test: script } }));
+  writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - "suites/*"\n');
+  writeFileSync(join(root, 'suite.mjs'), `import { appendFileSync } from 'node:fs';
+appendFileSync(${JSON.stringify(record)}, 'start ' + process.argv[2] + '\\n');
+setTimeout(() => appendFileSync(${JSON.stringify(record)}, 'end ' + process.argv[2] + '\\n'), 300);
+`);
+  const suites = ['first', 'second', 'third'];
+  for (const name of suites) {
+    mkdirSync(join(root, 'suites', name), { recursive: true });
+    writeFileSync(join(root, 'suites', name, 'package.json'), JSON.stringify({ name, private: true, scripts: { test: `node ../../suite.mjs ${name}` } }));
+  }
+  const step = GATES.check.find(candidate => candidate.name === 'test');
+  const ran = spawnSync(step.run[0], step.run.slice(1), { cwd: root, encoding: 'utf8' });
+  assert.equal(ran.status, 0, ran.stderr + ran.stdout);
+  const events = readFileSync(record, 'utf8').trim().split('\n');
+  assert.equal(events.length, suites.length * 2, events.join(', '));
+  for (let index = 0; index < events.length; index += 2) {
+    const [start, end] = [events[index].split(' '), events[index + 1].split(' ')];
+    assert.deepEqual([start[0], end[0], end[1]], ['start', 'end', start[1]], `suites overlapped: ${events.join(', ')}`);
+  }
+  assert.deepEqual(events.filter(event => event.startsWith('start')).map(event => event.split(' ')[1]).sort(), suites);
 });
