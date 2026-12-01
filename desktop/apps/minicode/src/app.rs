@@ -113,7 +113,7 @@ pub fn run() {
                 cx.set_global(settings);
             }
             let global_hotkey = launch.mock.is_none();
-            let notifications = if launch.screenshot.is_some() {
+            let notifications = if launch.screenshot.is_some() || launch.mock.is_some() {
                 Effects::silent()
             } else {
                 let (notifier, clicks) = notification_host::notifier();
