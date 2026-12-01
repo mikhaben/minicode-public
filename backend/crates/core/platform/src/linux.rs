@@ -118,6 +118,8 @@ pub(crate) struct Proc {
     pub(crate) started_at: String,
 }
 
+type UnreadProcesses = Vec<(u32, io::Error)>;
+
 pub(crate) fn walk(root: u32, pgid: u32, seen: &[Proc], bare: &[u32]) -> io::Result<super::Walk> {
     if root <= 1 || pgid <= 1 {
         return Ok(super::Walk::default());
@@ -162,7 +164,7 @@ pub(crate) fn walk(root: u32, pgid: u32, seen: &[Proc], bare: &[u32]) -> io::Res
 
 fn members(
     procs: &[Proc],
-    unread: Vec<(u32, io::Error)>,
+    unread: UnreadProcesses,
     root: u32,
     pgid: u32,
     seen: &[Proc],
@@ -274,7 +276,7 @@ pub(crate) fn reap_adopted(program: Option<u32>) -> io::Result<bool> {
     }
 }
 
-fn snapshot() -> io::Result<(Vec<Proc>, Vec<(u32, io::Error)>)> {
+fn snapshot() -> io::Result<(Vec<Proc>, UnreadProcesses)> {
     let mut procs = Vec::new();
     let mut unread = Vec::new();
     for entry in std::fs::read_dir("/proc")? {

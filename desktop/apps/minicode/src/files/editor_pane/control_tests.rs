@@ -554,6 +554,7 @@ fn a_refused_focus_loss_save_keeps_the_typed_text_and_command_s_retries_it(
 fn typing_during_a_held_focus_loss_save_stays_unsaved_and_leaving_again_does_not_repeat_it(
     cx: &mut TestAppContext,
 ) {
+    use minicode_connection::minicode_protocol::workspace::{FileParams, FilesReadText};
     let fixture = Fixture::new(cx);
     let (pane, cx) = dotenv_pane(&fixture, cx);
     save_on_focus_loss(&fixture, &pane, cx);
@@ -561,6 +562,22 @@ fn typing_during_a_held_focus_loss_save_stays_unsaved_and_leaving_again_does_not
     faults.send(serde_json::json!({ "action": "hold", "method": "files.writeText" }));
     cx.simulate_input("A=1\n");
     cx.deactivate_window();
+    until(cx, "the focus-loss write is sent", |_| {
+        !fixture.calls("files.writeText").is_empty()
+    });
+    let read_after_write = cx.read(|cx| {
+        fixture.machine.request::<FilesReadText>(
+            FileParams {
+                path: DOTENV.into(),
+            },
+            cx,
+        )
+    });
+    let while_held = cx
+        .foreground_executor()
+        .block_test(read_after_write)
+        .expect("the mock answers a read after receiving the write on the same connection");
+    assert_eq!(while_held.content, "SYNTHETIC_FLAG=off\n");
     reactivate(cx);
     cx.deactivate_window();
     assert_eq!(
@@ -583,9 +600,20 @@ fn typing_during_a_held_focus_loss_save_stays_unsaved_and_leaving_again_does_not
     assert_eq!(settled(&pane, cx, "write N+1 lands"), SaveStatus::Saved);
     assert_eq!(disk(&fixture), "A=1\nB=2\nSYNTHETIC_FLAG=off\n");
     assert_eq!(
-        written(&fixture).last().map(|write| write.2.clone()),
-        Some(Some("A=1\nSYNTHETIC_FLAG=off\n".into())),
-        "N+1 is written against N"
+        written(&fixture),
+        vec![
+            (
+                DOTENV.to_owned(),
+                "A=1\nSYNTHETIC_FLAG=off\n".into(),
+                Some("SYNTHETIC_FLAG=off\n".into()),
+            ),
+            (
+                DOTENV.to_owned(),
+                "A=1\nB=2\nSYNTHETIC_FLAG=off\n".into(),
+                Some("A=1\nSYNTHETIC_FLAG=off\n".into()),
+            ),
+        ],
+        "each revision is written once, and N+1 is written against N"
     );
     assert!(!pane.read_with(cx, |pane, cx| pane.is_dirty(cx)));
 }

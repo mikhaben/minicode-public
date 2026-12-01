@@ -24,7 +24,7 @@ const CEILINGS: Record<JourneyName, { commits: number; renders: number }> = {
 // Defect: a render-count cut that changes what the screen draws.
 // A deliberate UI change records the new value the failure prints.
 const RENDERED_TREE_FINGERPRINTS: Record<JourneyName, string> = {
-  J1: '0aae0743:348912', J2h: '86d200a5:48161', J2c: 'dce36055:143757', J3: 'e9ea1299:143100', J4: '6af96149:49463',
+  J1: '1919b797:348912', J2h: '86d200a5:48161', J2c: '368f20bd:143757', J3: 'f63d85c5:143100', J4: '6af96149:49463',
 };
 function rendered(): string {
   const json = JSON.stringify(screen.toJSON(), (key, value: unknown) => key === 'screenId' ? undefined : typeof value === 'function' ? '[fn]' : value);

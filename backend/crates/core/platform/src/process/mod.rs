@@ -59,10 +59,12 @@ static USER_UMASK: OnceLock<u32> = OnceLock::new();
 
 pub fn enter_private_umask(passed: Option<&str>) {
     let inherited = rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o077)).as_raw_mode();
+    #[cfg(target_os = "macos")]
+    let inherited = u32::from(inherited);
     let user = passed
         .and_then(|text| u32::from_str_radix(text, 8).ok())
         .filter(|mask| *mask <= 0o777)
-        .unwrap_or(u32::from(inherited));
+        .unwrap_or(inherited);
     let _ = USER_UMASK.set(user);
 }
 

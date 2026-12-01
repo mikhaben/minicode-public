@@ -4,6 +4,23 @@ use crate::settings::flow_tests::until;
 use gpui::TestAppContext;
 use std::rc::Rc;
 
+struct MovablePicker {
+    picker: Entity<WorktreePicker>,
+    top: gpui::Pixels,
+}
+
+impl Render for MovablePicker {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().relative().child(
+            div()
+                .absolute()
+                .left_0()
+                .top(self.top)
+                .child(self.picker.clone()),
+        )
+    }
+}
+
 #[gpui::test]
 fn the_removed_worktree_picker_exposes_rows_create_and_manage_to_the_keyboard(
     cx: &mut TestAppContext,
@@ -70,6 +87,7 @@ fn rows_under_a_still_pointer_keep_the_keyboard_selection_when_the_list_shifts(
     cx: &mut TestAppContext,
 ) {
     let (_inbox, cx, fixture) = mount_shell(cx);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
     let events = Rc::new(std::cell::RefCell::new(Vec::new()));
     let output = events.clone();
     let picker = cx.update(|_, cx| {
@@ -88,9 +106,15 @@ fn rows_under_a_still_pointer_keep_the_keyboard_selection_when_the_list_shifts(
             output.borrow_mut().push(event.clone());
         })
     });
+    let host = cx.update(|_, cx| {
+        cx.new(|_| MovablePicker {
+            picker: picker.clone(),
+            top: px(0.),
+        })
+    });
     crate::workspace::linked_panels::tests::isolate_surface(
         fixture.workspace(),
-        picker.clone().into(),
+        host.clone().into(),
         cx,
     );
     tab_activate(cx, "Button", NO_BRANCH_LABEL, "enter");
@@ -103,6 +127,10 @@ fn rows_under_a_still_pointer_keep_the_keyboard_selection_when_the_list_shifts(
     let active = |cx: &mut gpui::VisualTestContext| {
         picker.read_with(cx, |picker, cx| picker.active(&picker.rows(cx)))
     };
+    let first = cx
+        .debug_bounds("working-copy-0")
+        .expect("first row")
+        .center();
     let pointer = cx
         .debug_bounds("working-copy-1")
         .expect("second row")
@@ -114,18 +142,24 @@ fn rows_under_a_still_pointer_keep_the_keyboard_selection_when_the_list_shifts(
         1,
         "a real pointer move selects the row under it"
     );
-    picker.update(cx, |picker, cx| {
-        picker.selection_finished(Err("synthetic refusal".into()), cx)
+    cx.simulate_keystrokes("up down");
+    assert_eq!(active(cx), 1, "the keyboard selects the second row");
+    assert!(picker.read_with(cx, |picker, _| picker.activity.is_keyboard()));
+
+    host.update(cx, |host, cx| {
+        host.top += pointer.y - first.y;
+        cx.notify();
     });
-    cx.run_until_parked();
     minicode_launch::testing::render_frame(cx);
-    let shifted = cx
+    let second_after = cx
         .debug_bounds("working-copy-1")
-        .expect("second row")
-        .center();
-    assert_ne!(
-        shifted, pointer,
-        "the refusal grew the list and moved its rows"
+        .expect("second row after the layout shift");
+    let first_after = cx
+        .debug_bounds("working-copy-0")
+        .expect("first row after the layout shift");
+    assert!(
+        first_after.contains(&pointer) && !second_after.contains(&pointer),
+        "the first row replaces the second under {pointer:?}: {first_after:?}, {second_after:?}"
     );
     assert_eq!(
         active(cx),

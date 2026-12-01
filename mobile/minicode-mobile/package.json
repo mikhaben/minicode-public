@@ -68,7 +68,7 @@
     "ios:device": "EXPO_NO_TELEMETRY=1 expo run:ios --device",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --no-inline-config --max-warnings 0 && node scripts/check-structure.mjs",
-    "test": "NODE_OPTIONS=--no-experimental-webstorage jest --runInBand",
+    "test": "TZ=UTC LC_ALL=en_US.UTF-8 NODE_OPTIONS=--no-experimental-webstorage jest --runInBand",
     "export:ios": "EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 expo export --platform ios",
     "prebuild:ios": "EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 expo prebuild --platform ios --no-install --skip-dependency-update react,react-native",
     "prebuild:ios:lean": "MINICODE_WIDGETS=0 EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 expo prebuild --platform ios --no-install --clean --skip-dependency-update react,react-native",

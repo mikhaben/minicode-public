@@ -45,9 +45,12 @@ impl Fixture {
     }
 
     pub(crate) fn with_scenario(cx: &mut TestAppContext, scenario: &str) -> Self {
+        Self::with_server(cx, serve(scenario))
+    }
+
+    pub(crate) fn with_server(cx: &mut TestAppContext, server: MockServer) -> Self {
         cx.executor().allow_parking();
         let runtime = minicode_connection::runtime().expect("mock client runtime");
-        let server = serve(scenario);
         let source = Arc::new(ConnectInfo {
             url: server.url.clone(),
             ticket: server.ticket.clone(),

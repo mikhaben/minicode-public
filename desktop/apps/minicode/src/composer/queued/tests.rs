@@ -30,6 +30,10 @@ impl Render for Host {
 
 fn setup(cx: &mut TestAppContext) -> Rig {
     let fixture = Fixture::new(cx);
+    setup_queue(cx, fixture)
+}
+
+fn setup_queue(cx: &mut TestAppContext, fixture: Fixture) -> Rig {
     cx.update(minicode_ui::field::bind_keys);
     cx.update(minicode_ui::locator::start_locating);
     let input = cx.new(|cx| Composer::new(None, false, fixture.machine.clone(), cx));
@@ -97,6 +101,8 @@ fn located(id: &str, cx: &mut VisualTestContext) -> gpui::Bounds<gpui::Pixels> {
 
 #[path = "mention_tests.rs"]
 mod mentions;
+#[path = "resume_tests.rs"]
+mod resume_tests;
 
 fn call<M: Method>(
     rig: &Rig,
@@ -395,66 +401,6 @@ async fn backend_rows_keep_fifo_order_and_remove_the_captured_row(cx: &mut TestA
             .read_with(cx, |queue, _| queue.source.session.queued_messages[0]
                 .id
                 .clone()),
-        "queued-demo"
-    );
-}
-
-#[gpui::test]
-fn resume_and_force_steer_use_the_backend_queue_controls(cx: &mut TestAppContext) {
-    let rig = setup(cx);
-    let (_, cx) = mount(&rig, cx);
-    let resume = cx
-        .debug_bounds("resume-backend-queue")
-        .expect("paused queue resume");
-    cx.simulate_click(resume.center(), Modifiers::none());
-    until(cx, "queue resumes", |cx| {
-        !rig.fixture.calls("sessions.queue.resume").is_empty()
-            && !rig.queue.read(cx).pending.contains("resume")
-    });
-    assert!(
-        rig.queue
-            .read_with(cx, |queue, _| !queue.failures.contains_key("resume"))
-    );
-    rig.queue.update(cx, |queue, cx| {
-        queue.source.session.busy = true;
-        queue.source.session.queue_status = Some(QueueStatus::Active);
-        queue.source.session.queued_messages[0].follow_up =
-            Some(minicode_connection::minicode_protocol::settings::FollowUpBehavior::Steer);
-        cx.notify();
-    });
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("steer-backend-queued-demo").is_none());
-    assert!(
-        cx.debug_bounds("edit-backend-queued-demo").is_none()
-            && cx.debug_bounds("remove-backend-queued-demo").is_none(),
-        "a steering row offers Edit or Remove, which the machine refuses while it delivers"
-    );
-    cx.simulate_a11y_activation();
-    minicode_launch::testing::render_frame(cx);
-    let states = cx
-        .update(|window, _| minicode_ui::a11y::Tree::read(window))
-        .expect("queue tree")
-        .controls();
-    assert!(states.iter().any(|control| control.name == "Steering…"));
-    rig.queue.update(cx, |queue, cx| {
-        queue.source.status = minicode_connection::minicode_protocol::sessions::SessionStatus::Running;
-        queue.source.run_id = Some("compact".into());
-        queue.source.session.blocks.push(
-            serde_json::from_value(serde_json::json!({
-                "id": "compact", "role": "user", "text": "/compact",
-                "compaction": { "origin": "user" }, "turn": { "runId": "compact", "state": "running" }
-            })).expect("a running compact block"),
-        );
-        cx.notify();
-    });
-    cx.run_until_parked();
-    let force = cx.debug_bounds("force-backend-queued-demo");
-    cx.simulate_click(force.expect("Force steer").center(), Modifiers::none());
-    until(cx, "force steer reaches backend", |_| {
-        !rig.fixture.calls("sessions.queue.forceSteer").is_empty()
-    });
-    assert_eq!(
-        rig.fixture.calls("sessions.queue.forceSteer")[0]["params"]["queueId"],
         "queued-demo"
     );
 }

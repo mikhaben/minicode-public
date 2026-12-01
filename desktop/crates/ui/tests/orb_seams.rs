@@ -2,7 +2,9 @@ use gpui::Rgba;
 use minicode_theme::{DEFAULT_APPEARANCE, derive_theme};
 use minicode_ui::orb::{DONE_LOOP, Inks, OrbFamily, OrbState, Prims, Request, Track, prims};
 
-const SIZES: [f64; 2] = [14., 34.];
+const SMALL_SIDE: f64 = 14.;
+const LARGE_SIDE: f64 = 34.;
+const SIZES: [f64; 2] = [SMALL_SIDE, LARGE_SIDE];
 const FRAME: f64 = 1. / 60.;
 const START: f64 = 10.;
 const LOOPS: f64 = 3.;
@@ -143,9 +145,9 @@ fn play(case: &Case, inks: &Inks) -> Seen {
     seen
 }
 
-fn cases(family: OrbFamily) -> Vec<Case> {
+fn cases(family: OrbFamily, sides: &[f64]) -> Vec<Case> {
     let mut cases = Vec::new();
-    for side in SIZES {
+    for &side in sides {
         for state in OrbState::ALL {
             cases.push(Case {
                 family,
@@ -164,13 +166,13 @@ fn cases(family: OrbFamily) -> Vec<Case> {
     cases
 }
 
-fn moves_without_a_jump(family: OrbFamily) {
+fn moves_without_a_jump(cases: &[Case]) {
     let inks = Inks::from_theme(&derive_theme(&DEFAULT_APPEARANCE));
     let mut failures = Vec::new();
     let mut largest = (0., String::new());
     let mut finest = (0., String::new());
-    for case in cases(family) {
-        let seen = play(&case, &inks);
+    for case in cases {
+        let seen = play(case, &inks);
         let name = format!(
             "{:?} {:?}{} at {} px",
             case.family,
@@ -191,7 +193,7 @@ fn moves_without_a_jump(family: OrbFamily) {
         }
     }
     eprintln!(
-        "{family:?}: largest smooth step {:.3} pt at 60 fps ({}), {:.3} pt at 480 fps ({})",
+        "Largest smooth step {:.3} pt at 60 fps ({}), {:.3} pt at 480 fps ({})",
         largest.0, largest.1, finest.0, finest.1
     );
     assert!(
@@ -203,17 +205,29 @@ fn moves_without_a_jump(family: OrbFamily) {
 
 #[test]
 fn every_dots_state_moves_without_a_jump_frame_to_frame_across_its_loops() {
-    moves_without_a_jump(OrbFamily::Dots);
+    moves_without_a_jump(&cases(OrbFamily::Dots, &SIZES));
 }
 
 #[test]
-fn every_rings_state_moves_without_a_jump_frame_to_frame_across_its_loops() {
-    moves_without_a_jump(OrbFamily::Rings);
+fn every_small_rings_state_moves_without_a_jump_frame_to_frame_across_its_loops() {
+    moves_without_a_jump(&cases(OrbFamily::Rings, &[SMALL_SIDE]));
+}
+
+#[test]
+fn large_rings_states_in_the_first_half_move_without_a_jump_across_their_loops() {
+    let large = cases(OrbFamily::Rings, &[LARGE_SIDE]);
+    moves_without_a_jump(&large[..large.len() / 2]);
+}
+
+#[test]
+fn large_rings_states_in_the_second_half_move_without_a_jump_across_their_loops() {
+    let large = cases(OrbFamily::Rings, &[LARGE_SIDE]);
+    moves_without_a_jump(&large[large.len() / 2..]);
 }
 
 #[test]
 fn every_lattice_state_moves_without_a_jump_frame_to_frame_across_its_loops() {
-    moves_without_a_jump(OrbFamily::Lattice);
+    moves_without_a_jump(&cases(OrbFamily::Lattice, &SIZES));
 }
 
 #[test]

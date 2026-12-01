@@ -22,7 +22,6 @@ const PLACES: [(f32, f32, f32); 4] = [
     (240.25, 240.78, 196.),
 ];
 const SHIFTS: usize = 24;
-const ZOOMS: [f32; 6] = [1.0, 1.1, 1.2, 1.3, 0.9, 1.5];
 
 fn solid() -> PairingQr {
     PairingQr {
@@ -61,14 +60,40 @@ impl Render for Codes {
 }
 
 #[test]
-fn neighbouring_qr_modules_leave_no_paper_seam_at_any_ui_scale() {
-    let seams = ZOOMS
-        .into_iter()
-        .flat_map(|zoom| seams_at(zoom).into_iter().map(move |seam| (zoom, seam)))
-        .collect::<Vec<_>>();
+fn neighbouring_qr_modules_leave_no_paper_seam_at_90_percent() {
+    assert_no_seams(0.9);
+}
+
+#[test]
+fn neighbouring_qr_modules_leave_no_paper_seam_at_100_percent() {
+    assert_no_seams(1.0);
+}
+
+#[test]
+fn neighbouring_qr_modules_leave_no_paper_seam_at_110_percent() {
+    assert_no_seams(1.1);
+}
+
+#[test]
+fn neighbouring_qr_modules_leave_no_paper_seam_at_120_percent() {
+    assert_no_seams(1.2);
+}
+
+#[test]
+fn neighbouring_qr_modules_leave_no_paper_seam_at_130_percent() {
+    assert_no_seams(1.3);
+}
+
+#[test]
+fn neighbouring_qr_modules_leave_no_paper_seam_at_150_percent() {
+    assert_no_seams(1.5);
+}
+
+fn assert_no_seams(zoom: f32) {
+    let seams = seams_at(zoom);
     assert!(
         seams.is_empty(),
-        "a solid QR's dark area is one ink block; paper pixels (UI scale, (x, y)): {seams:?}"
+        "a solid QR's dark area is one ink block at UI scale {zoom}; paper pixels (shift, x, y): {seams:?}"
     );
 }
 
