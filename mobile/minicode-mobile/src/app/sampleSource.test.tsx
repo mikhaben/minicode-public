@@ -64,7 +64,7 @@ test('sample data boots the real app on its own folder and memory tokens, starts
 test('a release build ignores the sample source and keeps the live roots and Keychain', () => {
   sampleEnvironment();
   const dev = __DEV__;
-  (globalThis as { __DEV__: boolean }).__DEV__ = false;
+  (globalThis as unknown as { __DEV__: boolean }).__DEV__ = false;
   try {
     jest.isolateModules(() => {
       const { SYNTHETIC_CASE, storageRoot } = jest.requireActual<typeof import('./sourceMode')>('./sourceMode');
@@ -75,6 +75,6 @@ test('a release build ignores the sample source and keeps the live roots and Key
       expect([storageRoot('cache').uri, storageRoot('document').uri]).toEqual([CACHE, DOCUMENT]);
       expect(secureStorage.getItemAsync).toBe(jest.requireMock<typeof SecureStore>('expo-secure-store').getItemAsync);
     });
-  } finally { (globalThis as { __DEV__: boolean }).__DEV__ = dev; }
+  } finally { (globalThis as unknown as { __DEV__: boolean }).__DEV__ = dev; }
   expect(fakeFileSystem.files().some(uri => uri.startsWith(SAMPLE))).toBe(false);
 });
