@@ -72,10 +72,10 @@ Install `cargo-nextest` for both Rust gates. Run the three gates one at a time o
 ```sh
 pnpm demo --list
 pnpm demo                                   # Minicode desktop, agents case
-pnpm demo --app minibot --case approval     # MiniBot desktop
+pnpm demo --app minibot                     # MiniBot desktop, home case
 ```
 
-The desktop apps run from `desktop/target/release`; build them once with `(cd desktop && cargo build --release --locked --bin minicode-native --bin minibot-native)`, or pass `--bin`. Each run starts the mock server, gives the app a new temporary data root, and deletes it when the window closes or you press Ctrl-C. Notifications and the dock badge stay silent. Running again starts from the fixtures.
+The desktop apps run from `desktop/target/release`; build them once with `(cd desktop && cargo build --release --locked --bin minicode-native --bin minibot-native)`, or pass `--bin`. Each run starts the mock server, gives the app a new temporary data root, and deletes it when you quit the app or press Ctrl-C. Notifications and the dock badge stay silent. Running again starts from the fixtures. MiniBot's `home` case opens the set-up home chat: send any prompt for a running turn, an approval you can Allow or Deny, and a streamed reply. Cases listed as display only show a fixed state whose controls do not resolve.
 
 The phones use their installed debug build. Build and install it on a simulator or emulator once, without Expo's Metro:
 
@@ -85,7 +85,7 @@ pnpm --filter @minicode/minibot-mobile exec expo run:ios --no-bundler --device <
 pnpm --filter @minicode/minibot-mobile exec expo run:android --no-bundler --device <emulator>
 ```
 
-Then `pnpm demo --app minicode --platform ios --device <simulator udid>` starts Metro for that app with its sample source and restarts the app on it; MiniBot takes `--platform ios` or `android`, and Android needs an emulator serial such as `emulator-5554`, whose port 8081 the launcher forwards to its Metro. Without `--device`, the launcher prints the command that opens the app. It refuses a Metro port that is already in use instead of sharing it, and never opens a physical phone. To reset, relaunch the app or reload JavaScript; Ctrl-C closes the app, then Metro. Sample data lives in memory and in a folder of the app's caches that each start empties; the installed app's machines, tokens, drafts and caches are never read.
+Then `pnpm demo --app minicode --platform ios --device <simulator udid>` starts Metro for that app with its sample source and restarts the app on it; MiniBot takes `--platform ios` or `android`. Android needs an emulator serial such as `emulator-5554`; the emulator's debug build loads JavaScript from the host's `127.0.0.1:8081` (`10.0.2.2:8081` inside the emulator), so MiniBot's Android Metro serves port 8081 on IPv4 loopback, without `adb reverse`. Without `--device`, the launcher prints the command that opens the app. It refuses a Metro port that is already in use instead of sharing it, and never opens a physical phone. Metro's output appears in the terminal; React Native's in-app warning notifications stay hidden while sample data shows. To reset, relaunch the app or reload JavaScript; Ctrl-C closes the app, then Metro. Sample data lives in memory and in a folder of the app's caches that each start empties; the installed app's machines, tokens, drafts and caches are never read.
 
 ## CI verification
 

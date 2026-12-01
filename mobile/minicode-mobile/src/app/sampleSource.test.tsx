@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as SecureStore from 'expo-secure-store';
+import { LogBox } from 'react-native';
 import { backgroundTasks } from '../testing/backgroundTasks';
 import { fakeFileSystem } from '../testing/fakeFileSystem';
 import { notificationsFake } from '../testing/notifications';
@@ -31,6 +32,7 @@ test('sample data boots the real app on its own folder and memory tokens, starts
   const { prefsSnapshot, updatePrefs } = jest.requireActual<typeof import('../data/prefs')>('../data/prefs');
   const { navigationRef } = jest.requireActual<typeof import('./AppNavigator')>('./AppNavigator');
   defineWidgetTasks();
+  const ignoreAll = jest.spyOn(LogBox, 'ignoreAllLogs');
   const view = await render(<App />);
   expect(await screen.findByRole('button', { name: /^Harden token refresh, / })).toBeOnTheScreen();
 
@@ -52,6 +54,8 @@ test('sample data boots the real app on its own folder and memory tokens, starts
   await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Pair' }));
   expect(screen.getByText(/^Pairing is off while the app shows sample data/)).toBeOnTheScreen();
+  expect(ignoreAll.mock.calls).toEqual([[true]]);
+  ignoreAll.mockRestore();
   view.unmount();
 
   expect(liveFiles(fakeFileSystem)).toEqual(LIVE_FILES);

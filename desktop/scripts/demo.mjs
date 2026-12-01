@@ -17,7 +17,7 @@ export const APPS = {
   minicode: { label: "Minicode", binary: "minicode-native", platforms: ["desktop", "ios"] },
   minibot: { label: "MiniBot", binary: "minibot-native", platforms: ["desktop", "ios", "android"] },
 };
-export const DEFAULT_CASE = { minicode: "agents", minibot: "populated" };
+export const DEFAULT_CASE = { minicode: "agents", minibot: "home" };
 export const DESKTOP_HOSTS = ["darwin", "linux"];
 
 export const CASES = {
@@ -28,27 +28,27 @@ export const CASES = {
     empty: { about: "a connected machine with no sessions", desktop: ["--scenario", "empty"], phone: "empty" },
   },
   minibot: {
-    populated: { about: "sample machines and conversations", desktop: ["--minibot", "populated"], phone: "populated" },
-    agents: { about: "the home chat with running sub-agents", desktop: ["--minibot", "agents"] },
-    approval: { about: "a tool call waiting for Allow or Deny", desktop: ["--minibot", "approval"] },
-    streaming: { about: "a reply that is still streaming", desktop: ["--minibot", "streaming"] },
-    "agent-status-working": { about: "the agent working on a tool call", desktop: ["--minibot", "agent-status-working"], phone: "agent-status-working" },
-    "agent-status-question": { about: "the agent waiting on a question", desktop: ["--minibot", "agent-status-question"], phone: "agent-status-question" },
-    "agent-status-failed": { about: "a failed turn", desktop: ["--minibot", "agent-status-failed"], phone: "agent-status-failed" },
-    "agent-status-done": { about: "a finished turn", desktop: ["--minibot", "agent-status-done"], phone: "agent-status-done" },
-    "turn-error": { about: "a turn that ended with a provider error", desktop: ["--minibot", "turn-error"], phone: "turn-error" },
+    home: { about: "the set-up home chat on sample machines; send any prompt for a working turn, an approval to Allow or Deny, and a streamed reply", desktop: ["--minibot", "populated", "--fixture", "onboarded"], phone: "home" },
+    populated: { about: "first start: the Set up Mini steps on sample machines and conversations; finish them to reach the home chat", desktop: ["--minibot", "populated"], phone: "populated" },
+    streaming: { about: "the set-up home chat replying at quarter speed; send a prompt to watch it stream", desktop: ["--minibot", "streaming"] },
+    "agent-status-working": { about: "display only: the home chat working on a tool call", desktop: ["--minibot", "agent-status-working"], phone: "agent-status-working" },
+    "agent-status-question": { about: "display only: the home chat waiting on a question; answering it fails", desktop: ["--minibot", "agent-status-question"], phone: "agent-status-question" },
+    "agent-status-failed": { about: "display only: the home chat after a failed turn", desktop: ["--minibot", "agent-status-failed"], phone: "agent-status-failed" },
+    "agent-status-done": { about: "display only: the home chat after a finished turn", desktop: ["--minibot", "agent-status-done"], phone: "agent-status-done" },
+    "turn-error": { about: "the home chat whose last turn ended with a provider error", desktop: ["--minibot", "turn-error"], phone: "turn-error" },
     visuals: { about: "a reply with numbers and charts", phone: "visuals" },
     "no-machines": { about: "first start with no paired machine", desktop: ["--minibot", "no-machines"], phone: "no-machines" },
   },
 };
 
 export const PHONES = {
-  minicode: { package: "@minicode/minicode-mobile", dir: "mobile/minicode-mobile", port: 8081, config: "MINICODE", env: (name) => ({ EXPO_PUBLIC_MINICODE_SOURCE: "host-mock", EXPO_PUBLIC_MINICODE_CASE: name }) },
-  minibot: { package: "@minicode/minibot-mobile", dir: "mobile/minibot-mobile", port: 8082, config: "MINIBOT", env: (name) => ({ EXPO_PUBLIC_MINIBOT_SOURCE: "host-mock", EXPO_PUBLIC_MINIBOT_CASE: name }) },
+  minicode: { package: "@minicode/minicode-mobile", dir: "mobile/minicode-mobile", ports: { ios: 8081 }, config: "MINICODE", env: (name) => ({ EXPO_PUBLIC_MINICODE_SOURCE: "host-mock", EXPO_PUBLIC_MINICODE_CASE: name }) },
+  minibot: { package: "@minicode/minibot-mobile", dir: "mobile/minibot-mobile", ports: { ios: 8082, android: 8081 }, config: "MINIBOT", env: (name) => ({ EXPO_PUBLIC_MINIBOT_SOURCE: "host-mock", EXPO_PUBLIC_MINIBOT_CASE: name }) },
 };
 export const METRO_START_MS = 180_000;
-export const ANDROID_DEBUG_PORT = 8081;
 export const DEVICE_COMMAND_MS = 60_000;
+export const EMULATOR_HOST_LOOPBACK = "127.0.0.1";
+const LOCALHOST_RESOLVES_TO_IPV4 = "--dns-result-order=ipv4first";
 const LOOPBACKS = ["127.0.0.1", "::1"];
 const PROBE_MS = 1_000;
 const POLL_MS = 250;
@@ -63,10 +63,10 @@ export function usage() {
     "usage: pnpm demo [--app minicode|minibot] [--platform desktop|ios|android] [--case <name>] [--bin <desktop binary>] [--device <simulator udid|emulator serial>]",
     "       pnpm demo --list",
     "",
-    "Opens an app on synthetic sample data. Defaults: --app minicode --platform desktop, case agents (Minicode) or populated (MiniBot).",
+    "Opens an app on synthetic sample data. Defaults: --app minicode --platform desktop, case agents (Minicode) or home (MiniBot).",
     "Desktop runs the release binary from desktop/target/release unless --bin names another; it gets a fresh temporary data root that is deleted on exit.",
     "Phones start an owned Metro for the installed debug build; --device opens the app on that booted simulator or emulator.",
-    "Reset: quit and run again (phones: relaunch the app or reload JavaScript). Quit: Ctrl-C here, or close the desktop window.",
+    "Reset: quit and run again (phones: relaunch the app or reload JavaScript). Quit: Ctrl-C here, or quit the desktop app.",
   ].join("\n");
 }
 
@@ -149,7 +149,7 @@ export async function runDesktop(choice, { signal, startMock = startMockServer, 
     });
     await started;
     log(`${label} desktop demo is open: case ${choice.case}, synthetic data only, temporary data root ${dataRoot}.`);
-    log("Reset: quit and run again. Quit: close the window or press Ctrl-C here.");
+    log("Reset: quit and run again. Quit: quit the app or press Ctrl-C here.");
     const ended = await Promise.race([app.exited, ...(signal ? [aborted(signal).then(() => undefined)] : [])]);
     if (ended === undefined) return 130;
     if (ended.code !== 0) log(`${label} exited ${ended.code ?? ended.signal}`);
@@ -186,14 +186,14 @@ export async function refuseBusyPort(port, probe = portAnswers) {
   }
 }
 
-export async function waitForMetro({ metro, port, projectRoot, startMs = METRO_START_MS, output = () => "" }) {
+export async function waitForMetro({ metro, port, projectRoot, host = "localhost", startMs = METRO_START_MS }) {
   const expected = realpathSync(projectRoot);
   const deadline = Date.now() + startMs;
   let last = "no answer yet";
   while (Date.now() < deadline) {
-    if (!metro.running()) throw new Error(`Metro exited before it was ready: ${output().trim().split("\n").slice(-3).join(" | ")}`);
+    if (!metro.running()) throw new Error("Metro exited before it was ready; its output is above");
     try {
-      const response = await fetch(`http://localhost:${port}/status`, { signal: AbortSignal.timeout(PROBE_MS) });
+      const response = await fetch(`http://${host}:${port}/status`, { signal: AbortSignal.timeout(PROBE_MS) });
       const body = await response.text();
       const header = response.headers.get("x-react-native-project-root");
       const root = header === null ? undefined : realpathSync(decodeURI(header));
@@ -206,7 +206,7 @@ export async function waitForMetro({ metro, port, projectRoot, startMs = METRO_S
     }
     await sleep(POLL_MS);
   }
-  throw new Error(`Metro on port ${port} was not ready within METRO_START_MS=${startMs} (${last}): ${output().trim().split("\n").slice(-3).join(" | ")}`);
+  throw new Error(`Metro was not ready on http://${host}:${port} within METRO_START_MS=${startMs} (${last}); its output is above`);
 }
 
 function deviceCommands(platform, device, id, port) {
@@ -217,8 +217,8 @@ function deviceCommands(platform, device, id, port) {
   };
   return {
     check: [["adb", ["-s", device, "shell", "pm", "path", id]]],
-    open: [["adb", ["-s", device, "reverse", `tcp:${ANDROID_DEBUG_PORT}`, `tcp:${port}`]], ["adb", ["-s", device, "shell", "am", "start", "-S", "-n", `${id}/.MainActivity`]]],
-    close: [["adb", ["-s", device, "shell", "am", "force-stop", id]], ["adb", ["-s", device, "reverse", "--remove", `tcp:${ANDROID_DEBUG_PORT}`]]],
+    open: [["adb", ["-s", device, "shell", "am", "start", "-S", "-n", `${id}/.MainActivity`]]],
+    close: [["adb", ["-s", device, "shell", "am", "force-stop", id]]],
   };
 }
 
@@ -227,12 +227,14 @@ const commandLine = ([program, args]) => [program, ...args].join(" ");
 async function confirmDevice(platform, device, run) {
   if (platform === "ios") {
     const listed = await run("xcrun", ["simctl", "list", "devices", "booted", "--json"], { timeoutMs: DEVICE_COMMAND_MS });
-    const booted = listed.code === 0 ? Object.values(JSON.parse(listed.stdout).devices).flat() : [];
+    if (listed.code !== 0) throw new DemoUsageError(`\`xcrun simctl list devices booted --json\` exited ${listed.code}: ${(listed.stderr || listed.stdout).trim()}; the iOS demo needs Xcode's simctl`);
+    const booted = Object.values(JSON.parse(listed.stdout).devices).flat();
     if (!booted.some((entry) => entry.udid === device)) throw new DemoUsageError(`--device ${device} is not a booted iOS Simulator; boot one and pass its UDID from \`xcrun simctl list devices booted\`. Physical iPhones are not opened by the demo.`);
     return;
   }
   if (!/^emulator-\d+$/.test(device)) throw new DemoUsageError(`--device ${device} is not an Android emulator serial (emulator-<port>); physical phones are not opened by the demo`);
   const listed = await run("adb", ["devices"], { timeoutMs: DEVICE_COMMAND_MS });
+  if (listed.code !== 0) throw new DemoUsageError(`\`adb devices\` exited ${listed.code}: ${(listed.stderr || listed.stdout).trim()}; the Android demo needs adb from the Android SDK platform-tools on PATH`);
   if (!listed.stdout.split("\n").some((line) => line.trim() === `${device}\tdevice`)) throw new DemoUsageError(`--device ${device} is not an attached, ready emulator in \`adb devices\``);
 }
 
@@ -243,7 +245,7 @@ async function runAll(commands, run) {
   }
 }
 
-export async function runPhone(choice, { signal, launch = launchGroup, run = runGroup, probe = portAnswers, ready = waitForMetro, log = console.log, repository = REPOSITORY, port = PHONES[choice.app].port } = {}) {
+export async function runPhone(choice, { signal, launch = launchGroup, run = runGroup, probe = portAnswers, ready = waitForMetro, log = console.log, repository = REPOSITORY, port = PHONES[choice.app].ports[choice.platform], output = "inherit" } = {}) {
   const { label } = APPS[choice.app];
   const phone = PHONES[choice.app];
   const identity = phoneIdentity(choice.app, repository);
@@ -259,16 +261,19 @@ export async function runPhone(choice, { signal, launch = launchGroup, run = run
   }
   await refuseBusyPort(port, probe);
   if (signal?.aborted) return 130;
-  let output = "";
+  const android = choice.platform === "android";
   const metro = launch(expo, ["start", "--localhost", "--port", String(port)], {
     cwd: identity.dir,
-    env: { ...process.env, EXPO_OFFLINE: "1", EXPO_NO_TELEMETRY: "1", ...phone.env(CASES[choice.app][choice.case].phone) },
+    output,
+    env: {
+      ...process.env, EXPO_OFFLINE: "1", EXPO_NO_TELEMETRY: "1",
+      ...(android ? { NODE_OPTIONS: [process.env.NODE_OPTIONS, LOCALHOST_RESOLVES_TO_IPV4].filter(Boolean).join(" ") } : {}),
+      ...phone.env(CASES[choice.app][choice.case].phone),
+    },
   });
-  metro.child.stdout?.on("data", (chunk) => { output += chunk; });
-  metro.child.stderr?.on("data", (chunk) => { output += chunk; });
   let opened = false;
   try {
-    await Promise.race([ready({ metro, port, projectRoot: identity.dir, output: () => output }), ...(signal ? [aborted(signal).then(() => { throw new DemoUsageError("stopped before Metro was ready"); })] : [])]);
+    await Promise.race([ready({ metro, port, projectRoot: identity.dir, host: android ? EMULATOR_HOST_LOOPBACK : "localhost" }), ...(signal ? [aborted(signal).then(() => { throw new DemoUsageError("stopped before Metro was ready"); })] : [])]);
     if (commands) {
       opened = true;
       await runAll(commands.open, run);
@@ -278,7 +283,7 @@ export async function runPhone(choice, { signal, launch = launchGroup, run = run
     else log(`Open it on a simulator or emulator where the debug app is installed (build once: ${build}):\n  ${deviceCommands(choice.platform, "<device>", id, port).open.map(commandLine).join("\n  ")}\nor run again with --device <device>. Reset: relaunch the app or reload JavaScript. Quit: Ctrl-C here.`);
     const ended = await Promise.race([metro.exited, ...(signal ? [aborted(signal).then(() => undefined)] : [])]);
     if (ended === undefined) return 130;
-    log(`Metro exited ${ended.code ?? ended.signal}: ${output.trim().split("\n").slice(-3).join(" | ")}`);
+    log(`Metro exited ${ended.code ?? ended.signal}; its output is above`);
     return 1;
   } finally {
     await settle([
@@ -288,7 +293,7 @@ export async function runPhone(choice, { signal, launch = launchGroup, run = run
   }
 }
 
-async function main(argv) {
+export async function main(argv, runners = { desktop: runDesktop, phone: runPhone }) {
   let choice;
   try {
     choice = parseDemoArgs(argv);
@@ -306,9 +311,9 @@ async function main(argv) {
     return 0;
   }
   const controller = new AbortController();
-  for (const name of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(name, () => controller.abort());
+  for (const name of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(name, () => controller.abort());
   try {
-    return await (choice.platform === "desktop" ? runDesktop : runPhone)(choice, { signal: controller.signal });
+    return await (choice.platform === "desktop" ? runners.desktop : runners.phone)(choice, { signal: controller.signal });
   } catch (error) {
     if (controller.signal.aborted) return 130;
     console.error(error.message);

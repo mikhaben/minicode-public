@@ -7,7 +7,7 @@ import { HostError, type HostStatus, type SubscriptionHandlers } from '@minicode
 import { createMockHost, createRealScheduler } from '@minicode/host/mock';
 import { createRouter } from '@minicode/host/router';
 import { Directory, File, Paths } from 'expo-file-system';
-import { AppState } from 'react-native';
+import { AppState, LogBox } from 'react-native';
 import { createDiskCaches } from '@minicode/platform-native';
 import { createFakeNotifications } from '@minicode/platform-native/testing';
 import { applySessionSync, binaryStringBytes, uploadBlob, type MachineEvent } from '@minicode/core';
@@ -60,6 +60,11 @@ function syntheticCaches() {
   roots.document.create({ intermediates: true, idempotent: true });
   const caches = createDiskCaches({ appState: AppState, draftEnvironment: draftMachine, roots });
   return { caches, dispose() { caches.dispose(); if (folder.exists) folder.delete(); } };
+}
+let quietRuntimes = 0;
+function hideDevNotifications() {
+  if (quietRuntimes++ === 0) LogBox.ignoreAllLogs(true);
+  return () => { if (--quietRuntimes === 0) LogBox.ignoreAllLogs(false); };
 }
 export async function createSyntheticRuntime(verification?: string) {
   if (!__DEV__) throw new Error('Synthetic source is development-only');
@@ -284,7 +289,7 @@ export async function createSyntheticRuntime(verification?: string) {
     return { uri: file.uri, name: image ? 'sample-landscape.png' : 'sample-notes.txt', mimeType: image ? 'image/png' : 'text/plain', size: file.size };
   }
   let alerts = ALL_ALERTS;
-  const owned = syntheticCaches();
+  const owned = syntheticCaches(), showDevNotifications = hideDevNotifications();
   const runtime = createLiveRuntime({ host, machines, preview, synthetic: true, caches: owned.caches, notifications: { toggles: { read: () => alerts, write(next) { alerts = next; } }, module: createFakeNotifications().module }, identity: syntheticIdentity(), modelPicker: syntheticModelPicker(), theme: syntheticTheme(), preference: { read: async () => machine, write: async value => { machine = value; } }, machineList: { getSnapshot: () => state, subscribe(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; } },
     backgroundPreview: backgroundSample ? { advance() {
       for (const release of backgroundPending) release();
@@ -312,7 +317,7 @@ export async function createSyntheticRuntime(verification?: string) {
       for (const listener of statusListeners.get(id) ?? []) listener(machines.status(id));
     },
     disconnect: async id => { host.removePeer(id); state = { ...state, machines: state.machines.filter(record => record.environmentId !== id) }; publish(); },
-    dispose() { cancelPairing?.(); clearTimeout(offlineTimer); heldSession?.release(); for (const id of peers.keys()) host.removePeer(id); listeners.clear(); statusListeners.clear(); for (const file of files) if (file.exists) file.delete(); owned.dispose(); },
+    dispose() { cancelPairing?.(); clearTimeout(offlineTimer); heldSession?.release(); for (const id of peers.keys()) host.removePeer(id); listeners.clear(); statusListeners.clear(); for (const file of files) if (file.exists) file.delete(); owned.dispose(); showDevNotifications(); },
     cache: { read: ref => saved && ref.environmentId === environmentId && ref.sessionId === saved.session.id ? { value: saved, savedAt: Date.now() - 3_600_000 } : undefined, keep() {}, forget() { saved = undefined; }, forgetMachine() { saved = undefined; } } });
   if (verification === 'offline' || verification === 'cached-offline') heldSession = runtime.source.client.sessions.acquire({ environmentId, sessionId: 'agent-parent' }, { view: 'chat', retention: 'opened' });
   if (verification === 'archives-offline') offlineTimer = setTimeout(() => {

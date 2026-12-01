@@ -1,3 +1,4 @@
+import { LogBox } from 'react-native';
 import { fakeFileSystem } from '../../../../packages/platform-native/src/testing/fakeFileSystem';
 import { notificationsFake } from '../testing/notifications';
 import { createSyntheticRuntime } from './source.synthetic';
@@ -63,4 +64,18 @@ test('synthetic notifications never read the phone\'s permission or ask it for a
     notificationsFake.reset();
   }
   expect(asked).toEqual({ permission: 0, token: 0 });
+});
+
+test('development notifications stay hidden while any synthetic runtime lives and come back for the live source', async () => {
+  const ignoreAll = jest.spyOn(LogBox, 'ignoreAllLogs');
+  try {
+    const first = await createSyntheticRuntime('home');
+    const second = await createSyntheticRuntime('home');
+    first.dispose();
+    expect(ignoreAll.mock.calls).toEqual([[true]]);
+    second.dispose();
+    expect(ignoreAll.mock.calls).toEqual([[true], [false]]);
+  } finally {
+    ignoreAll.mockRestore();
+  }
 });

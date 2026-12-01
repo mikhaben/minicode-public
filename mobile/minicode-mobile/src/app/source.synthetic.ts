@@ -2,6 +2,7 @@ import type { HostDataSource } from '@minicode/host';
 import type { Connector } from '@minicode/host/connector';
 import { createMockHost, createRealScheduler, parseScenario } from '@minicode/host/mock';
 import type { NativeConnectionOptions } from '@minicode/platform-native';
+import { LogBox } from 'react-native';
 import { saveToken } from '../data/pairedHosts';
 import { loadPrefsSync, prefsSnapshot, updatePrefs } from '../data/prefs';
 import { SYNTHETIC_CASE } from './sourceMode';
@@ -16,6 +17,7 @@ export function mockConnector(source: HostDataSource): Connector {
 export async function startSampleSource(): Promise<NonNullable<NativeConnectionOptions['connect']>> {
   if (!__DEV__ || SYNTHETIC_CASE === undefined) throw new Error('Sample data needs a development Metro started with EXPO_PUBLIC_MINICODE_SOURCE=host-mock');
   const scenario = parseScenario(SYNTHETIC_CASE);
+  LogBox.ignoreAllLogs(true);
   const source = createMockHost({ scenario, scheduler: createRealScheduler(), environmentId: SAMPLE_MACHINE.environmentId, app: 'minicode', clientKind: 'mobile', deviceId: SAMPLE_DEVICE.deviceId });
   await source.call('backend.identity.set', { name: SAMPLE_MACHINE.name });
   loadPrefsSync();
