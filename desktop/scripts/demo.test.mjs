@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { spawn } from "node:child_process";
 import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -310,39 +309,39 @@ test("a physical phone, a missing app or a busy port is refused before Metro sta
 });
 
 const HELD_CLEANUP = script("held-cleanup.mjs", `
-import { createInterface } from "node:readline";
 import { main } from ${JSON.stringify(new URL("./demo.mjs", import.meta.url).href)};
-const lines = createInterface({ input: process.stdin });
 process.exitCode = await main(["--app", "minibot"], { desktop: async (_choice, { signal }) => {
-  console.log("running");
+  const released = new Promise((resolveRelease) => process.once("SIGUSR2", resolveRelease));
+  const alive = setInterval(() => {}, 1000);
+  console.log("running " + process.pid);
   await new Promise((resolveAbort) => signal.addEventListener("abort", resolveAbort, { once: true }));
   console.log("cleaning");
-  await new Promise((resolveLine) => lines.once("line", resolveLine));
+  await released;
+  clearInterval(alive);
   console.log("cleaned");
   return 130;
 } });
-lines.close();
 `);
 
 test("Ctrl-C pressed again while cleanup runs leaves the launcher to finish its cleanup", async () => {
-  const child = spawn(process.execPath, [HELD_CLEANUP], { stdio: ["pipe", "pipe", "inherit"] });
-  const ended = new Promise((resolveExit) => child.once("exit", (code, signal) => resolveExit({ code, signal })));
+  const launcher = launchGroup(HELD_CLEANUP, []);
   let printed = "";
-  child.stdout.on("data", (chunk) => { printed += chunk; });
+  launcher.child.stdout.on("data", (chunk) => { printed += chunk; });
   const until = async (line) => {
     const deadline = Date.now() + GONE_MS;
     while (!printed.includes(line)) { assert.ok(Date.now() < deadline, `never printed ${line}: ${printed}`); await sleep(20); }
   };
   try {
-    await until("running");
-    child.kill("SIGINT");
+    await until("\n");
+    const pid = Number(printed.match(/^running (\d+)\n/)[1]);
+    process.kill(pid, "SIGINT");
     await until("cleaning");
-    child.kill("SIGINT");
-    child.kill("SIGINT");
-    child.stdin.write("release\n");
-    assert.deepEqual(await ended, { code: 130, signal: null });
-    assert.equal(printed, "running\ncleaning\ncleaned\n");
+    process.kill(pid, "SIGINT");
+    process.kill(pid, "SIGINT");
+    process.kill(pid, "SIGUSR2");
+    assert.deepEqual(await launcher.exited, { code: 130, signal: null });
+    assert.equal(printed, `running ${pid}\ncleaning\ncleaned\n`);
   } finally {
-    child.kill("SIGKILL");
+    await launcher.stop();
   }
 });
