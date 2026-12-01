@@ -78,29 +78,41 @@ test('a real step reports its exit code, a signal, and a command that cannot sta
   assert.equal((await spawnStep({ run: ['run-gate-missing-command'] }, root)).code, 127);
 });
 
-test("the check gate's test step runs one package's suite at a time, so the phone suites never share the runner", () => {
+function runTestStep(failing) {
   const root = mkdtempSync(join(tmpdir(), 'run-gate-test-step-'));
   const record = join(root, 'suites.log');
   const { test: script } = JSON.parse(readFileSync(join(repository, 'package.json'), 'utf8')).scripts;
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'test-step-probe', private: true, scripts: { test: script } }));
   writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - "suites/*"\n');
   writeFileSync(join(root, 'suite.mjs'), `import { appendFileSync } from 'node:fs';
-appendFileSync(${JSON.stringify(record)}, 'start ' + process.argv[2] + '\\n');
-setTimeout(() => appendFileSync(${JSON.stringify(record)}, 'end ' + process.argv[2] + '\\n'), 300);
+const [name, failing] = process.argv.slice(2);
+appendFileSync(${JSON.stringify(record)}, 'start ' + name + '\\n');
+setTimeout(() => { appendFileSync(${JSON.stringify(record)}, 'end ' + name + '\\n'); process.exitCode = name === failing ? 1 : 0; }, 300);
 `);
-  const suites = ['first', 'second', 'third'];
-  for (const name of suites) {
+  for (const name of SUITES) {
     mkdirSync(join(root, 'suites', name), { recursive: true });
-    writeFileSync(join(root, 'suites', name, 'package.json'), JSON.stringify({ name, private: true, scripts: { test: `node ../../suite.mjs ${name}` } }));
+    writeFileSync(join(root, 'suites', name, 'package.json'), JSON.stringify({ name, private: true, scripts: { test: `node ../../suite.mjs ${name} ${failing}` } }));
   }
   const step = GATES.check.find(candidate => candidate.name === 'test');
   const ran = spawnSync(step.run[0], step.run.slice(1), { cwd: root, encoding: 'utf8' });
+  return { ran, events: readFileSync(record, 'utf8').trim().split('\n') };
+}
+const SUITES = ['first', 'second', 'third'];
+const started = events => events.filter(event => event.startsWith('start')).map(event => event.split(' ')[1]).sort();
+
+test("the check gate's test step runs one package's suite at a time, so the phone suites never share the runner", () => {
+  const { ran, events } = runTestStep('none');
   assert.equal(ran.status, 0, ran.stderr + ran.stdout);
-  const events = readFileSync(record, 'utf8').trim().split('\n');
-  assert.equal(events.length, suites.length * 2, events.join(', '));
+  assert.equal(events.length, SUITES.length * 2, events.join(', '));
   for (let index = 0; index < events.length; index += 2) {
     const [start, end] = [events[index].split(' '), events[index + 1].split(' ')];
     assert.deepEqual([start[0], end[0], end[1]], ['start', 'end', start[1]], `suites overlapped: ${events.join(', ')}`);
   }
-  assert.deepEqual(events.filter(event => event.startsWith('start')).map(event => event.split(' ')[1]).sort(), suites);
+  assert.deepEqual(started(events), SUITES);
+});
+
+test("a failing package suite fails the check gate's test step without skipping the suites after it", () => {
+  const { ran, events } = runTestStep('first');
+  assert.notEqual(ran.status, 0, 'the test step passed although a suite failed');
+  assert.deepEqual(started(events), SUITES, `suites run: ${events.join(', ')}`);
 });
