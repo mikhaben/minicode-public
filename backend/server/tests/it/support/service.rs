@@ -5,6 +5,7 @@ use std::process::{Command, Output, Stdio};
 
 use minicode_platform::fs::ensure_private_dir;
 use minicode_platform::payload::target_file_names;
+use minicode_platform::service::{LABEL, UNIT};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
@@ -21,6 +22,7 @@ pub struct Build {
 pub struct ServiceFixture {
     daemon: Daemon,
     binary: (String, u64),
+    systemd: bool,
 }
 
 impl ServiceFixture {
@@ -50,6 +52,7 @@ impl ServiceFixture {
         ServiceFixture {
             daemon,
             binary: host_digest(),
+            systemd: cfg!(target_os = "linux"),
         }
     }
 
@@ -63,6 +66,7 @@ impl ServiceFixture {
         }
         self.daemon
             .add_env(vec![("MINICODE_TEST_SERVICE_SYSTEMD", "1".into())]);
+        self.systemd = true;
         self
     }
 
@@ -183,20 +187,40 @@ impl ServiceFixture {
     }
 
     pub fn forget_registration(&self) {
-        if std::env::consts::OS == "linux" {
-            fs::remove_file(
-                self.daemon
-                    .sandbox()
-                    .home()
-                    .join(".config/systemd/user/minicode-public-host.service"),
-            )
-            .unwrap();
+        if self.systemd {
+            let stopped = self.fake_manager("systemctl", &["--user", "stop", UNIT]);
+            assert!(stopped.status.success(), "{stopped:?}");
+            let shown = self.fake_manager(
+                "systemctl",
+                &[
+                    "--user",
+                    "show",
+                    UNIT,
+                    "--all",
+                    "--property=LoadState,ActiveState,Job",
+                ],
+            );
+            assert!(shown.status.success(), "{shown:?}");
+            assert_eq!(
+                shown.stdout,
+                b"LoadState=loaded\nActiveState=inactive\nJob=0\n"
+            );
+            fs::remove_file(self.unit_file()).unwrap();
+        } else {
+            let uid = rustix::process::geteuid().as_raw();
+            let target = format!("gui/{uid}/{LABEL}");
+            let unloaded = self.fake_manager("launchctl", &["bootout", "--wait", &target]);
+            assert!(unloaded.status.success(), "{unloaded:?}");
+            let shown = self.fake_manager("launchctl", &["print", &target]);
+            assert_eq!(shown.status.code(), Some(113), "{shown:?}");
         }
-        let path = self.root().join("service-state/state.json");
-        let mut state: serde_json::Value =
-            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        state["loaded"] = false.into();
-        fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
+    }
+
+    fn fake_manager(&self, tool: &str, args: &[&str]) -> Output {
+        self.host_command(&self.root().join("service-bin").join(tool))
+            .args(args)
+            .output()
+            .unwrap()
     }
 
     pub fn stop(&self) {
@@ -251,7 +275,7 @@ impl ServiceFixture {
 
     pub fn unit_file(&self) -> PathBuf {
         let home = self.daemon.sandbox().home();
-        if std::env::consts::OS == "linux" {
+        if self.systemd {
             home.join(".config/systemd/user/minicode-public-host.service")
         } else {
             home.join("Library/LaunchAgents/com.minicode.host.public.plist")

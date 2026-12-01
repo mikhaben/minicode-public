@@ -111,6 +111,8 @@ fn local_state_refreshes_on_open_and_each_open_transition(cx: &mut TestAppContex
     cx.executor().allow_parking();
     let server = support::serve("demo");
     let machine = Machine::new();
+    let faults = support::mock_fault::FaultControl::open(machine.runtime.handle(), &server);
+    faults.send(serde_json::json!({ "action": "hold", "topic": "backend.status" }));
     let tools = Tools::new(
         machine.tools.clone(),
         server.url.clone(),
@@ -142,7 +144,9 @@ fn local_state_refreshes_on_open_and_each_open_transition(cx: &mut TestAppContex
     settle(cx, |cx| {
         state(&local, cx) == Some(("running".into(), "same".into()))
     });
+    faults.send(serde_json::json!({ "action": "release", "topic": "backend.status" }));
     let reads = tools.reads.load(Ordering::SeqCst);
+    assert_eq!(reads, 2, "one connect read and one read on first open");
     for _ in 0..5 {
         machines.update(cx, |_, cx| cx.notify());
         cx.run_until_parked();

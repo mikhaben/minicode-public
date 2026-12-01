@@ -777,10 +777,20 @@ async fn a_healthy_equal_build_is_a_no_op() {
 
 #[tokio::test]
 async fn an_equal_build_repairs_a_lost_registration() {
-    let fixture = ServiceFixture::new();
+    equal_build_repairs_lost_registration(ServiceFixture::new()).await;
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn an_equal_build_repairs_a_lost_systemd_registration() {
+    equal_build_repairs_lost_registration(ServiceFixture::new().with_systemd(false)).await;
+}
+
+async fn equal_build_repairs_lost_registration(fixture: ServiceFixture) {
     let a = fixture.payload("a");
     assert_exit(&fixture.install(&a, &[]), 0);
     fixture.forget_registration();
+    assert!(!fixture.daemon().data("server/stop-request").exists());
     let before = fixture.calls().len();
 
     assert_exit(&fixture.install(&a, &[]), 0);
