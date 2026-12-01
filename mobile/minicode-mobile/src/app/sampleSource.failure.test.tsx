@@ -6,7 +6,6 @@ import { clearSampleEnvironment, LIVE_FILES, liveFiles, outsideSample, plant, sa
 jest.mock('./sampleSourceLoader', () => ({ loadSampleSource: async () => jest.requireActual('./source.synthetic') }));
 afterEach(clearSampleEnvironment);
 
-// Defect: an unknown case falls back to the installed app's machines and Keychain.
 test('an unknown sample case shows its failure and never falls back to live data', async () => {
   plant(fakeFileSystem, LIVE_FILES);
   sampleEnvironment('no-such-case');

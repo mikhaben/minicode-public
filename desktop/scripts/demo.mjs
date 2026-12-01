@@ -47,6 +47,7 @@ export const PHONES = {
   minibot: { package: "@minicode/minibot-mobile", dir: "mobile/minibot-mobile", port: 8082, config: "MINIBOT", env: (name) => ({ EXPO_PUBLIC_MINIBOT_SOURCE: "host-mock", EXPO_PUBLIC_MINIBOT_CASE: name }) },
 };
 export const METRO_START_MS = 180_000;
+export const ANDROID_DEBUG_PORT = 8081;
 export const DEVICE_COMMAND_MS = 60_000;
 const LOOPBACKS = ["127.0.0.1", "::1"];
 const PROBE_MS = 1_000;
@@ -216,8 +217,8 @@ function deviceCommands(platform, device, id, port) {
   };
   return {
     check: [["adb", ["-s", device, "shell", "pm", "path", id]]],
-    open: [["adb", ["-s", device, "reverse", `tcp:${port}`, `tcp:${port}`]], ["adb", ["-s", device, "shell", "am", "start", "-S", "-n", `${id}/.MainActivity`]]],
-    close: [["adb", ["-s", device, "shell", "am", "force-stop", id]], ["adb", ["-s", device, "reverse", "--remove", `tcp:${port}`]]],
+    open: [["adb", ["-s", device, "reverse", `tcp:${ANDROID_DEBUG_PORT}`, `tcp:${port}`]], ["adb", ["-s", device, "shell", "am", "start", "-S", "-n", `${id}/.MainActivity`]]],
+    close: [["adb", ["-s", device, "shell", "am", "force-stop", id]], ["adb", ["-s", device, "reverse", "--remove", `tcp:${ANDROID_DEBUG_PORT}`]]],
   };
 }
 
@@ -249,7 +250,7 @@ export async function runPhone(choice, { signal, launch = launchGroup, run = run
   const id = identity[choice.platform];
   const expo = join(identity.dir, "node_modules", ".bin", "expo");
   if (!existsSync(expo)) throw new DemoUsageError(`no Expo CLI at ${expo}; run pnpm install --frozen-lockfile from the repository root first`);
-  const build = `pnpm --filter ${phone.package} exec expo run:${choice.platform} --no-bundler --port ${port}${choice.platform === "ios" ? " --device <simulator name or udid>" : " --device <emulator>"}`;
+  const build = `pnpm --filter ${phone.package} exec expo run:${choice.platform} --no-bundler${choice.platform === "ios" ? " --device <simulator name or udid>" : " --device <emulator>"}`;
   const commands = choice.device === undefined ? undefined : deviceCommands(choice.platform, choice.device, id, port);
   if (commands) {
     await confirmDevice(choice.platform, choice.device, run);

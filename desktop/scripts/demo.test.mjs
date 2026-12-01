@@ -241,10 +241,10 @@ test("Metro exiting closes the emulator's app and its port reverse; no device me
   assert.equal(await runPhone({ app: "minibot", platform: "android", case: "approval", device: "emulator-5554" }, { ...phone.deps, port }), 1);
   assert.deepEqual(phone.calls.slice(2), [
     `metro start --localhost --port ${port} host-mock:agent-status-approval`,
-    `adb -s emulator-5554 reverse tcp:${port} tcp:${port}`,
+    `adb -s emulator-5554 reverse tcp:8081 tcp:${port}`,
     "adb -s emulator-5554 shell am start -S -n com.mikeben.minibot.public/.MainActivity",
     "adb -s emulator-5554 shell am force-stop com.mikeben.minibot.public",
-    `adb -s emulator-5554 reverse --remove tcp:${port}`,
+    "adb -s emulator-5554 reverse --remove tcp:8081",
   ]);
   const quiet = phoneRun("minibot", { DEMO_TEST_PORT: String(port), DEMO_TEST_METRO_EXIT: "1500" });
   assert.equal(await runPhone({ app: "minibot", platform: "ios", case: "populated" }, { ...quiet.deps, port }), 1);

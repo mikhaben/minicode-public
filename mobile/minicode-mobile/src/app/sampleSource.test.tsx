@@ -21,10 +21,6 @@ afterEach(() => {
   for (const key of ['permission', 'token'] as const) Object.defineProperty(notificationsFake, key, { configurable: true, writable: true, enumerable: true, value: undefined });
 });
 
-// Defects: a sample run reads the Keychain or the installed app's prefs, sweeps its drafts and
-// queued sends, prunes its picker copies, asks for a push token or writes widgets; a boot keeps
-// the previous run's sample state; a widget task iOS delivers reads real credentials; Pair sends a
-// code to a real machine.
 test('sample data boots the real app on its own folder and memory tokens, starts from the fixtures and refuses widget tasks and pairing', async () => {
   plant(fakeFileSystem, { ...LIVE_FILES, ...PRIOR_SAMPLE_RUN });
   sampleEnvironment();
@@ -65,7 +61,6 @@ test('sample data boots the real app on its own folder and memory tokens, starts
   expect([widgetStorage.values.size, widgetStorage.reloads, backgroundTasks.registered.size]).toEqual([0, 0, 0]);
 });
 
-// Defect: a release build started from a sample-data Metro shows sample data or keeps tokens in memory.
 test('a release build ignores the sample source and keeps the live roots and Keychain', () => {
   sampleEnvironment();
   const dev = __DEV__;

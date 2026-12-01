@@ -2,7 +2,7 @@ import { fakeFileSystem } from '../../../../packages/platform-native/src/testing
 import { notificationsFake } from '../testing/notifications';
 import { createSyntheticRuntime } from './source.synthetic';
 
-jest.mock('expo-file-system', () => require('../../../../packages/platform-native/src/testing/fakeFileSystem').expoFileSystemModule);
+jest.mock('expo-file-system', () => jest.requireActual<typeof import('../../../../packages/platform-native/src/testing/fakeFileSystem')>('../../../../packages/platform-native/src/testing/fakeFileSystem').expoFileSystemModule);
 
 const { document: DOCUMENT, cache: CACHE } = fakeFileSystem.roots;
 const LIVE = 'live-owner-machine';
