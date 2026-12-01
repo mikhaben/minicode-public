@@ -19,7 +19,7 @@ export function createLiveAppSource(options: { client: Client; preference: Machi
 }
 export const refKey = transcriptKey;
 export const sideChatKey = (environmentId: string) => JSON.stringify([environmentId]);
-function draftMachine(key: string): string | undefined {
+export function draftMachine(key: string): string | undefined {
   try { const parsed: unknown = JSON.parse(key); return Array.isArray(parsed) && typeof parsed[0] === 'string' ? parsed[0] : undefined; } catch { return undefined; }
 }
 type Upload = { id: string; path: string; file: Picked; state: 'uploading' | 'ready' | 'failed'; progress: string; attachment?: Attachment; error?: string };

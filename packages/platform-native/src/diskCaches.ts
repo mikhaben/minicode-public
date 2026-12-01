@@ -9,6 +9,7 @@ const QUEUED_SENDS_VERSION = 1;
 export const DISK_WRITE_DELAY_MS = 2_000;
 const LIST_FILE = /^[0-9a-f]{8}\.json(\.tmp)?$/;
 
+export type DiskCacheRoots = { cache: Directory; document: Directory };
 type AppStateLike = { readonly currentState: string; addEventListener(event: 'change', listener: (state: string) => void): { remove(): void } };
 export type DiskCaches = {
   lists: ListCache;
@@ -121,10 +122,10 @@ type MachineStore<T> = {
   dropMemory(): void;
 };
 function machineStore<T>(options: {
-  folder: string; decode(value: unknown, environmentId: string): T | undefined; encode(environmentId: string, value: T): unknown;
+  root: Directory; folder: string; decode(value: unknown, environmentId: string): T | undefined; encode(environmentId: string, value: T): unknown;
   written?(directory: Directory, target: File): void; changed(): void;
 }): MachineStore<T> {
-  const directory = () => new Directory(Paths.cache, options.folder);
+  const directory = () => new Directory(options.root, options.folder);
   const fileOf = (environmentId: string) => new File(directory(), machineFileName(environmentId));
   const held = new Map<string, T | null>();
   const dirty = new Set<string>();
@@ -191,8 +192,8 @@ function savedDrafts(value: unknown): Record<string, SavedDraft> | undefined {
   for (const [key, draft] of Object.entries(value.drafts)) if (record(draft) && typeof draft.text === 'string') drafts[key] = draft as SavedDraft;
   return drafts;
 }
-function draftStore(draftEnvironment: (key: string) => string | undefined, changed: () => void) {
-  const file = () => new File(Paths.document, 'drafts.json');
+function draftStore(root: Directory, draftEnvironment: (key: string) => string | undefined, changed: () => void) {
+  const file = () => new File(root, 'drafts.json');
   let held: Record<string, SavedDraft> | undefined;
   let dirty = false;
   const load = () => {
@@ -238,8 +239,8 @@ function queuedSendOf(value: unknown): QueuedSend | undefined {
     || !record(send.seen) || typeof send.seen.status !== 'string' || (send.seen.runId !== null && typeof send.seen.runId !== 'string')) return undefined;
   return send as QueuedSend;
 }
-function queuedSendStore() {
-  const directory = () => new Directory(Paths.document, 'queued-sends');
+function queuedSendStore(root: Directory) {
+  const directory = () => new Directory(root, 'queued-sends');
   const fileOf = (commandId: string) => new File(directory(), `${encodeURIComponent(commandId)}.json`);
   let held: Map<string, QueuedSend> | undefined;
   const load = () => {
@@ -271,20 +272,21 @@ function queuedSendStore() {
   return { store, flush() {}, sweep(paired: readonly string[]) { const kept = new Set(paired); drop(send => !kept.has(send.environmentId)); }, dropMemory() { held = undefined; } };
 }
 
-export function createDiskCaches(options: { appState: AppStateLike; draftEnvironment(key: string): string | undefined }): DiskCaches {
+export function createDiskCaches(options: { appState: AppStateLike; draftEnvironment(key: string): string | undefined; roots?: DiskCacheRoots }): DiskCaches {
+  const roots = options.roots ?? { cache: Paths.cache, document: Paths.document };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const changed = () => { timer ??= setTimeout(flush, DISK_WRITE_DELAY_MS); };
   const listStore = machineStore<SavedLists>({
-    folder: 'lists', decode: savedLists, changed,
+    root: roots.cache, folder: 'lists', decode: savedLists, changed,
     encode: (environmentId, value) => ({ v: LISTS_VERSION, savedAt: value.savedAt, environmentId, projects: value.projects, lists: value.lists }),
     written: (directory, target) => enforceListBudget(directory, target.uri),
   });
   const valueStore = machineStore<SavedValues>({
-    folder: 'values', decode: savedValues, changed,
+    root: roots.cache, folder: 'values', decode: savedValues, changed,
     encode: (environmentId, values) => ({ v: VALUES_VERSION, environmentId, values }),
   });
-  const draftFile = draftStore(options.draftEnvironment, changed);
-  const queued = queuedSendStore();
+  const draftFile = draftStore(roots.document, options.draftEnvironment, changed);
+  const queued = queuedSendStore(roots.document);
   const stores = [listStore, valueStore, draftFile, queued];
 
   const lists: ListCache = { read: listStore.read, write: listStore.write, forget: listStore.forget };
