@@ -1,0 +1,14 @@
+{
+  "cli": {
+    "version": ">= 16.27.0",
+    "appVersionSource": "remote",
+    "promptToConfigurePushNotifications": false
+  },
+  "build": {
+    "preview": {
+      "node": "24.19.0",
+      "pnpm": "11.20.0",
+      "distribution": "internal"
+    }
+  }
+}

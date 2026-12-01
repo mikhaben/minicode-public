@@ -1,0 +1,10 @@
+import { wire } from "../../wire";
+import { settings as demo } from "../demo/settings";
+
+export const settings = wire("SettingsState", {
+  revision: 1,
+  settings: {
+    ...structuredClone(demo.settings),
+    "providers.binaryPaths": { claude: "/Users/demo/development/tools/claude-code/bin/claude" },
+  },
+});

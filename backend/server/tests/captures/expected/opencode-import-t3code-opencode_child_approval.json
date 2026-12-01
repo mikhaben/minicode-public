@@ -1,0 +1,14 @@
+[
+  {
+    "messages": [
+      "PARENT_OK"
+    ],
+    "tools": [
+      {
+        "id": "call_MMPbMUvLDj12T5aimkDZC8Sl",
+        "title": "Return CHILD_OK",
+        "status": "completed"
+      }
+    ]
+  }
+]

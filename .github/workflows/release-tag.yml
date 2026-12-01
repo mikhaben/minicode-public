@@ -1,0 +1,23 @@
+name: Release tag
+
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+jobs:
+  hand-off:
+    name: Hand the tag to the default branch's Release workflow
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require a new tag
+        env:
+          TAG_CREATED: ${{ github.event.created }}
+        run: |
+          if [ "$TAG_CREATED" != true ]; then
+            echo "Release requires a newly created tag, actual created=$TAG_CREATED" >&2
+            exit 1
+          fi
+      - run: echo "The Release workflow from the default branch checks $GITHUB_REF_NAME at $GITHUB_SHA against production main before it builds or signs anything."

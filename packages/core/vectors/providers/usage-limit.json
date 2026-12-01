@@ -1,0 +1,187 @@
+[
+  {
+    "input": {
+      "zone": "America/New_York",
+      "locale": "en-US",
+      "now": 1793908800000,
+      "ms": 0
+    },
+    "output": "now"
+  },
+  {
+    "input": {
+      "zone": "America/New_York",
+      "locale": "en-US",
+      "now": 1793908800000,
+      "ms": -1
+    },
+    "output": "now"
+  },
+  {
+    "input": {
+      "zone": "America/New_York",
+      "locale": "en-US",
+      "now": 1793908800000,
+      "ms": 59999
+    },
+    "output": "0m"
+  },
+  {
+    "input": {
+      "zone": "America/New_York",
+      "locale": "en-US",
+      "now": 1793908800000,
+      "ms": 2820000
+    },
+    "output": "47m"
+  },
+  {
+    "input": {
+      "zone": "America/New_York",
+      "locale": "en-US",
+      "now": 1793908800000,
+      "ms": 14040000
+    },
+    "output": "3h 54m"
+  },
+  {
+    "input": {
+      "zone": "America/New_York",
+      "locale": "en-US",
+      "now": 1793908800000,
+      "ms": 7200000
+    },
+    "output": "2h"
+  },
+  {
+    "input": {
+      "zone": "America/New_York",
+      "locale": "en-US",
+      "now": 1793908800000,
+      "ms": 543600000
+    },
+    "output": "6d 7h"
+  },
+  {
+    "input": {
+      "zone": "America/New_York",
+      "locale": "en-US",
+      "now": 1793908800000,
+      "ms": 259200000
+    },
+    "output": "3d"
+  },
+  {
+    "input": {
+      "zone": "America/New_York",
+      "locale": "en-US",
+      "now": 1793908800000,
+      "limitReset": {
+        "resetsAt": 1793916000000,
+        "clock": "12h"
+      }
+    },
+    "output": "5:00 PM · in 2h"
+  },
+  {
+    "input": {
+      "zone": "America/New_York",
+      "locale": "en-US",
+      "now": 1793908800000,
+      "limitReset": {
+        "resetsAt": 1794081600000,
+        "clock": "12h"
+      }
+    },
+    "output": "Nov 7, 3:00 PM · in 2d"
+  },
+  {
+    "input": {
+      "zone": "America/New_York",
+      "locale": "en-US",
+      "now": 1793908800000,
+      "limit": {}
+    },
+    "output": {
+      "waiting": false,
+      "text": "The turn stopped here. Reset time unknown.",
+      "blocked": false
+    }
+  },
+  {
+    "input": {
+      "zone": "America/New_York",
+      "locale": "en-US",
+      "now": 1793908800000,
+      "limit": {
+        "resetsAt": 1793908799999
+      }
+    },
+    "output": {
+      "waiting": false,
+      "text": "The turn stopped here. The window has reset.",
+      "blocked": false
+    }
+  },
+  {
+    "input": {
+      "zone": "America/New_York",
+      "locale": "en-US",
+      "now": 1793908800000,
+      "limit": {
+        "resetsAt": 1793919600000
+      }
+    },
+    "output": {
+      "waiting": true,
+      "text": "The turn stopped here. The window resets 18:00 · in 3h.",
+      "blocked": false
+    }
+  },
+  {
+    "input": {
+      "zone": "America/New_York",
+      "locale": "en-US",
+      "now": 1793908800000,
+      "limit": {
+        "accountBlock": "creditsExhausted"
+      }
+    },
+    "output": {
+      "waiting": false,
+      "text": "The account refused this turn. It won't continue by itself.",
+      "blocked": true
+    }
+  },
+  {
+    "input": {
+      "zone": "America/New_York",
+      "locale": "en-US",
+      "now": 1793908800000,
+      "limit": {
+        "accountBlock": "noSubscription"
+      }
+    },
+    "output": {
+      "waiting": false,
+      "text": "The account refused this turn. It won't continue by itself.",
+      "blocked": true
+    }
+  },
+  {
+    "input": {
+      "zone": "America/New_York",
+      "locale": "en-US",
+      "now": 1793908800000,
+      "limit": {
+        "accountBlock": "accountRestricted",
+        "resetsAt": 1793912400000
+      }
+    },
+    "output": {
+      "waiting": false,
+      "text": "The account refused this turn. It won't continue by itself.",
+      "blocked": true
+    }
+  }
+]

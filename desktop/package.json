@@ -1,0 +1,11 @@
+{
+  "name": "@minicode/desktop",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "cargo build --locked --bin minicode-native --bin minibot-native",
+    "check:capabilities": "node scripts/check-capabilities.mjs",
+    "install:app": "node scripts/install-app.mjs",
+    "test": "node --test scripts/*.test.node.mjs scripts/*.test.mjs scripts/docker/*.test.mjs"
+  }
+}
