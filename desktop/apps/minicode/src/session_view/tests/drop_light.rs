@@ -311,6 +311,26 @@ fn a_file_over_the_limit_names_the_limit_over_the_target_and_attaches_nothing(
 }
 
 #[gpui::test]
+fn an_unreadable_drop_reports_the_miss_over_the_hosted_composer(cx: &mut gpui::TestAppContext) {
+    let mut opened = loaded(cx);
+    let composer = composer_of(&mut opened);
+    let (_, at) = spots(&mut opened);
+    let dir = tempfile::tempdir().expect("synthetic files");
+    let missing = dir.path().join("missing.txt");
+    enter(opened.cx, at, vec![missing]);
+    opened
+        .cx
+        .simulate_event(FileDropEvent::Submit { position: at });
+    composer.read_with(opened.cx, |composer, _| {
+        assert!(composer.files().is_empty());
+        assert!(
+            composer.file_notice().is_some(),
+            "an unreadable drop needs a refusal"
+        );
+    });
+}
+
+#[gpui::test]
 fn an_empty_feed_accepts_files_once_its_composer_unlocks(cx: &mut gpui::TestAppContext) {
     cx.executor().allow_parking();
     let mut opened = opened(cx);

@@ -337,9 +337,10 @@ impl Target {
                 }
             })
             .on_drop(move |files: &T, _, cx| {
-                let dropped = can_drop(cx) && payload(files, cx).is_some();
-                drop_light.update(cx, |light, cx| light.leave(dropped, cx));
-                if dropped {
+                let accepted = can_drop(cx);
+                let landed = accepted && payload(files, cx).is_some();
+                drop_light.update(cx, |light, cx| light.leave(landed, cx));
+                if accepted {
                     attach(files, cx);
                 }
             });
@@ -529,7 +530,11 @@ mod tests {
                         |paths: &ExternalPaths, _| {
                             (!paths.paths().is_empty()).then(|| Payload::allowed("file.txt"))
                         },
-                        move |_, _| received.borrow_mut().push(name),
+                        move |paths: &ExternalPaths, _| {
+                            if !paths.paths().is_empty() {
+                                received.borrow_mut().push(name);
+                            }
+                        },
                     )
                     .content(div())
             };

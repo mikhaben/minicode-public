@@ -173,7 +173,6 @@ impl SessionView {
             .flex()
             .flex_1()
             .min_h_0()
-            .child(self.feed_slot.probe())
             .child(
                 list(
                     self.transcript.feed().state().clone(),
