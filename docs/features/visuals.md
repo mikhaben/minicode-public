@@ -56,7 +56,7 @@ NODE_OPTIONS=--no-experimental-webstorage pnpm --filter @minicode/core exec vite
 (cd mobile/minibot-mobile && npx jest --runInBand src/live/VisualPart.test.tsx src/live/Conversation.test.tsx)
 ```
 
-MiniBot's development route `minibot-public://dev?source=host-mock&case=visuals` shows a week of visuals. Phone show/revise/reload is not driven by a checked-in suite; Minicode has no supported synthetic simulator route. See [phone proof limits](../../test/TESTING.md#ios-sim). Neither phone draws Mermaid.
+MiniBot's development route `minibot-public://dev?source=host-mock&case=visuals` shows a week of visuals. Phone show/revise/reload is not driven by a checked-in suite; Minicode's phone sample source has no visuals case. See [phone proof limits](../../test/TESTING.md#ios-sim). Neither phone draws Mermaid.
 
 Off-screen captures, one PNG per block family and Mermaid kind for Minicode, and three pages in Night and Day for MiniBot:
 

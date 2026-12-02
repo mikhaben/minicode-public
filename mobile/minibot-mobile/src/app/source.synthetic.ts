@@ -6,10 +6,13 @@ import type { HostSession, Block, DeviceIdentity, EndReason, SessionSync, Watche
 import { HostError, type HostStatus, type SubscriptionHandlers } from '@minicode/host';
 import { createMockHost, createRealScheduler } from '@minicode/host/mock';
 import { createRouter } from '@minicode/host/router';
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
+import { AppState, LogBox } from 'react-native';
+import { createDiskCaches } from '@minicode/platform-native';
+import { createFakeNotifications } from '@minicode/platform-native/testing';
 import { applySessionSync, binaryStringBytes, uploadBlob, type MachineEvent } from '@minicode/core';
 import { CAMERA_DENIED } from '../composer/pickers';
-import { createLiveRuntime, type MachineList, type RuntimeOptions } from './source';
+import { createLiveRuntime, draftMachine, type MachineList, type RuntimeOptions } from './source';
 
 const backgroundCases = { 'background-commands': 'command-only', 'background-mixed': 'mixed', 'background-duplicates': 'equal-titles', 'background-long': 'long-title', 'background-empty': 'empty', 'background-completed': 'completed', 'background-wake': 'wake', 'background-foreground': 'foreground', 'background-pi': 'pi-agents', 'background-offline': 'command-only', 'background-output-error': 'command-only', 'background-refused': 'refusal', 'background-held': 'pending', 'background-accepted': 'accepted-unchanged', 'background-uncertain': 'command-only', 'kept-work': 'kept-opencode' } as const;
 export const MOBILE_SYNTHETIC_CASES = [
@@ -48,6 +51,21 @@ const SYNTHETIC_WEEK: Block[] = [
 ];
 
 const SYNTHETIC_DEVICE = 'synthetic-iphone';
+const SYNTHETIC_CACHES = new Directory(Paths.cache, 'minibot-synthetic');
+let syntheticRuntimes = 0;
+function syntheticCaches() {
+  if (syntheticRuntimes++ === 0 && SYNTHETIC_CACHES.exists) SYNTHETIC_CACHES.delete();
+  const folder = new Directory(SYNTHETIC_CACHES, `runtime-${syntheticRuntimes}`), roots = { cache: new Directory(folder, 'cache'), document: new Directory(folder, 'documents') };
+  roots.cache.create({ intermediates: true, idempotent: true });
+  roots.document.create({ intermediates: true, idempotent: true });
+  const caches = createDiskCaches({ appState: AppState, draftEnvironment: draftMachine, roots });
+  return { caches, dispose() { caches.dispose(); if (folder.exists) folder.delete(); } };
+}
+let quietRuntimes = 0;
+function hideDevNotifications() {
+  if (quietRuntimes++ === 0) LogBox.ignoreAllLogs(true);
+  return () => { if (--quietRuntimes === 0) LogBox.ignoreAllLogs(false); };
+}
 export async function createSyntheticRuntime(verification?: string) {
   if (!__DEV__) throw new Error('Synthetic source is development-only');
   const previewScenario = PREVIEW_SCENARIOS.find(value => value === (verification === 'camera-denied' ? 'permission-denied' : verification));
@@ -271,7 +289,8 @@ export async function createSyntheticRuntime(verification?: string) {
     return { uri: file.uri, name: image ? 'sample-landscape.png' : 'sample-notes.txt', mimeType: image ? 'image/png' : 'text/plain', size: file.size };
   }
   let alerts = ALL_ALERTS;
-  const runtime = createLiveRuntime({ host, machines, preview, synthetic: true, notifications: { toggles: { read: () => alerts, write(next) { alerts = next; } } }, identity: syntheticIdentity(), modelPicker: syntheticModelPicker(), theme: syntheticTheme(), preference: { read: async () => machine, write: async value => { machine = value; } }, machineList: { getSnapshot: () => state, subscribe(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; } },
+  const owned = syntheticCaches(), showDevNotifications = hideDevNotifications();
+  const runtime = createLiveRuntime({ host, machines, preview, synthetic: true, caches: owned.caches, notifications: { toggles: { read: () => alerts, write(next) { alerts = next; } }, module: createFakeNotifications().module }, identity: syntheticIdentity(), modelPicker: syntheticModelPicker(), theme: syntheticTheme(), preference: { read: async () => machine, write: async value => { machine = value; } }, machineList: { getSnapshot: () => state, subscribe(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; } },
     backgroundPreview: backgroundSample ? { advance() {
       for (const release of backgroundPending) release();
       const wake = BACKGROUND_TASK_SAMPLES.find(sample => sample.id === 'wake')!.value;
@@ -298,7 +317,7 @@ export async function createSyntheticRuntime(verification?: string) {
       for (const listener of statusListeners.get(id) ?? []) listener(machines.status(id));
     },
     disconnect: async id => { host.removePeer(id); state = { ...state, machines: state.machines.filter(record => record.environmentId !== id) }; publish(); },
-    dispose() { cancelPairing?.(); clearTimeout(offlineTimer); heldSession?.release(); for (const id of peers.keys()) host.removePeer(id); listeners.clear(); statusListeners.clear(); for (const file of files) if (file.exists) file.delete(); },
+    dispose() { cancelPairing?.(); clearTimeout(offlineTimer); heldSession?.release(); for (const id of peers.keys()) host.removePeer(id); listeners.clear(); statusListeners.clear(); for (const file of files) if (file.exists) file.delete(); owned.dispose(); showDevNotifications(); },
     cache: { read: ref => saved && ref.environmentId === environmentId && ref.sessionId === saved.session.id ? { value: saved, savedAt: Date.now() - 3_600_000 } : undefined, keep() {}, forget() { saved = undefined; }, forgetMachine() { saved = undefined; } } });
   if (verification === 'offline' || verification === 'cached-offline') heldSession = runtime.source.client.sessions.acquire({ environmentId, sessionId: 'agent-parent' }, { view: 'chat', retention: 'opened' });
   if (verification === 'archives-offline') offlineTimer = setTimeout(() => {

@@ -1,7 +1,7 @@
 import type { SavedLists } from '@minicode/client';
 import type { HostProject, HostSessionSummary } from '@minicode/protocol';
 import { createDiskCaches, DISK_WRITE_DELAY_MS, LIST_CACHE_BYTES } from './diskCaches';
-import { fakeFileSystem } from './testing/fakeFileSystem';
+import { Directory, fakeFileSystem } from './testing/fakeFileSystem';
 
 jest.mock('expo-file-system', () => require('./testing/fakeFileSystem').expoFileSystemModule);
 
@@ -187,4 +187,21 @@ test('a torn drafts file is deleted and reads as no drafts', () => {
   fakeFileSystem.writeText(`${DOCUMENTS}drafts.json`, '{"v":1,"drafts":{"one:a":{"te');
   expect(createDiskCaches({ appState: appState().value, draftEnvironment }).drafts.read()).toEqual({});
   expect(fakeFileSystem.files()).toEqual([]);
+});
+
+test('given roots, every cache reads, writes and sweeps there and never in the default folders', () => {
+  const planted = { [`${CACHE}lists/0badc0de.json`]: '{"v":2}', [`${DOCUMENTS}drafts.json`]: '{"v":1,"drafts":{"one:a":{"text":"Kept"}}}', [`${DOCUMENTS}queued-sends/kept.json`]: '{ torn' };
+  for (const [uri, text] of Object.entries(planted)) fakeFileSystem.writeText(uri, text);
+  const isolated = new Directory(CACHE, 'isolated'), roots = { cache: new Directory(isolated, 'cache'), document: new Directory(isolated, 'documents') };
+  const caches = createDiskCaches({ appState: appState().value, draftEnvironment, roots });
+  caches.sweepMachineData([]);
+  expect(caches.queuedSends.read()).toEqual([]);
+  expect(caches.drafts.read()).toEqual({});
+  caches.lists.write('one', lists('Isolated'));
+  caches.drafts.write('one:a', { text: 'Isolated draft' });
+  caches.queuedSends.put({ commandId: 'isolated', environmentId: 'one', sessionId: 's', method: 'sessions.send', params: {}, queuedAt: 1, state: 'queued', seen: { status: 'idle', runId: null } });
+  caches.dispose();
+  expect(Object.fromEntries(Object.keys(planted).map(uri => [uri, fakeFileSystem.readText(uri)]))).toEqual(planted);
+  expect(fakeFileSystem.operations().filter(entry => !entry.uri.startsWith(isolated.uri))).toEqual([]);
+  expect(createDiskCaches({ appState: appState().value, draftEnvironment, roots }).lists.read('one')).toEqual(lists('Isolated'));
 });

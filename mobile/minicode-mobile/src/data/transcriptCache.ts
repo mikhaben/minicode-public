@@ -1,4 +1,5 @@
-import { Directory, File, Paths } from 'expo-file-system';
+import { Directory, File } from 'expo-file-system';
+import { storageRoot } from '../app/sourceMode';
 import type { HostSession } from '@minicode/protocol';
 import type { MachineKey } from './machines';
 import { hashString, whenIdle } from './storeKit';
@@ -23,7 +24,7 @@ export type SavedTranscript = TranscriptCopy & { savedAt: number };
 type Entry = { machineKey: MachineKey; sessionId: string; projectId: string; revision: number; bytes: number; savedAt: number };
 type Record = { v: typeof VERSION; machineKey: MachineKey; sessionId: string; cursor?: string; session: HostSession };
 
-const root = () => new Directory(Paths.cache, 'transcripts');
+const root = () => new Directory(storageRoot('cache'), 'transcripts');
 const indexFile = () => new File(root(), 'index.json');
 const machineDirectory = (machineKey: MachineKey) => new Directory(root(), hashString(machineKey));
 const transcriptFile = (machineKey: MachineKey, sessionId: string) => new File(machineDirectory(machineKey), `${hashString(sessionId)}.json`);

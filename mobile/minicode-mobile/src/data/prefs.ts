@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { File, Paths } from 'expo-file-system';
+import { File } from 'expo-file-system';
+import { storageRoot } from '../app/sourceMode';
 import { APPEARANCE_DOCUMENT, deviceNameProblem, MACHINE_ICONS, type MachineIconName, type MachineEvent, ALL_ALERTS, parseAlertToggles, type AlertToggles } from '@minicode/core';
 import { DEFAULT_APPEARANCE, type Appearance } from '@minicode/theme';
 import type { SavedMachine } from './machineList';
@@ -128,7 +129,7 @@ export function adoptDeviceIdentity(remote: { name: string; icon?: string | null
   updatePrefs({ device: { name: remote.name.trim(), ...(icon ? { icon } : {}), updatedAt } });
 }
 
-function slotFile(slot: Slot) { return new File(Paths.document, `prefs-${slot}.json`); }
+function slotFile(slot: Slot) { return new File(storageRoot('document'), `prefs-${slot}.json`); }
 /** A slot's record, or undefined when it is missing, torn, of another version or unreadable. */
 function readSlot(slot: Slot): { seq: number; prefs: Prefs } | undefined {
   try {

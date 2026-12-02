@@ -11,7 +11,8 @@
     "lint": "node scripts/check-code-standards.mjs",
     "check:capabilities": "node desktop/scripts/check-capabilities.mjs",
     "check:native": "node scripts/run-gate.mjs native",
-    "check": "node scripts/run-gate.mjs check"
+    "check": "node scripts/run-gate.mjs check",
+    "demo": "node desktop/scripts/demo.mjs"
   },
   "devDependencies": {
     "typescript": "catalog:tooling",

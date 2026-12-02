@@ -1,5 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { Directory, File, Paths } from 'expo-file-system';
+import { Directory, File } from 'expo-file-system';
+import { storageRoot } from '../app/sourceMode';
 import { host } from '@minicode/host';
 import type { ProjectLogoType } from '@minicode/protocol';
 import { errorMessage } from '../app/types';
@@ -14,7 +15,7 @@ const EXTENSIONS: Record<DrawnLogoType, string> = { 'image/png': 'png', 'image/j
 const entries = new Map<string, Entry>();
 const REVISION = /^[0-9a-f]{16}$/;
 
-function logoDirectory(machine: MachineKey) { return new Directory(Paths.cache, 'project-logos', hashString(machine)); }
+function logoDirectory(machine: MachineKey) { return new Directory(storageRoot('cache'), 'project-logos', hashString(machine)); }
 function drawn(type: string): type is DrawnLogoType { return Object.hasOwn(EXTENSIONS, type); }
 function logoFile(machine: MachineKey, projectId: string, revision: string, type: DrawnLogoType) {
   return new File(logoDirectory(machine), `${hashString(projectId)}-${revision}.${EXTENSIONS[type]}`);

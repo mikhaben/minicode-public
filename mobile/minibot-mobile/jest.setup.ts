@@ -43,6 +43,7 @@ jest.mock("expo-document-picker", () => ({
 jest.mock("expo-file-system", () => ({
   Paths: { cache: 'synthetic:cache', document: 'synthetic:documents' },
   File: jest.fn(() => { throw new Error("No synthetic file seeded"); }),
+  Directory: jest.fn(() => ({ exists: false, create() {}, delete() {}, list: () => [] })),
 }));
 Object.defineProperty(globalThis, "structuredClone", {
   value: (value: unknown) => require('node:v8').deserialize(require('node:v8').serialize(value)),

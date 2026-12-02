@@ -8,6 +8,7 @@ import { checkPairingLink, clipboardLink, isPairingLink, pairWithHost, type Pair
 import { MINICODE_APP } from '@minicode/core';
 import type { ThemeTokens } from '@minicode/theme';
 import { pairingFetch } from '../app/sourceRuntime';
+import { SYNTHETIC_CASE } from '../app/sourceMode';
 import { deviceIdentity } from '../data/deviceIdentity';
 import { deviceKey, savePairing, trackPairing, type MachineWorkStore, type SavedMachine, type SaveResult } from '../data/machineList';
 import { useMachineState } from '../data/machines';
@@ -133,6 +134,7 @@ export function PairScreen({ machine, client, onDone, focused, recovery }: { mac
   }
   async function pair() {
     if (busy.current || pending || unsaved || !confirmation || !focused) return;
+    if (SYNTHETIC_CASE !== undefined) { setConfirmation(undefined); confirming.current = false; update({ message: SAMPLE_DATA_PAIRING }); return; }
     const { link: confirmed, baseUrl } = confirmation;
     busy.current = true; update({ pending: true, message: undefined, address: baseUrl });
     setConfirmation(undefined); confirming.current = false;
@@ -210,6 +212,7 @@ export function PairScreen({ machine, client, onDone, focused, recovery }: { mac
   </View>;
 }
 /** How far above the keyboard the focused field stays: Continue rides `space.md` above it, with `space.md` between them. */
+const SAMPLE_DATA_PAIRING = 'Pairing is off while the app shows sample data. Restart Metro without the sample source to pair a machine.';
 const DOCK_CLEARANCE = size.button + 2 * space.md;
 /** The mockup's empty-state tile draws 28 pt inside 64 pt; the hero keeps that ratio at 72 pt. */
 const HERO_TILE = 72;

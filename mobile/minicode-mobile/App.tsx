@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { AppState, StyleSheet } from 'react-native';
+import { AppState, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -10,6 +10,9 @@ import { ClientProvider } from './src/app/ClientContext';
 import { errorMessage } from './src/app/types';
 import { StateView } from './src/ui/StateView';
 import { closeHostRuntime, setMachines, startHostRuntime } from './src/app/hostRuntime';
+import { SYNTHETIC_CASE } from './src/app/sourceMode';
+import { loadSampleSource } from './src/app/sampleSourceLoader';
+import { hideSplash } from './src/app/splash';
 import { prunePickedFiles } from './src/data/storage';
 import type { PairingState } from './src/screens/PairScreen';
 import { loadMachineTokens, machineUnpaired, useSavedMachines, watchCredentials } from './src/data/machineList';
@@ -29,15 +32,35 @@ import { startWidgetSnapshots } from './src/widgets/writer';
  * Before the first render: the saved preferences with the machine list, and the router every
  * screen calls. A machine that unpairs this iPhone turns Disconnected with who ended it.
  */
+const onUnpaired = (environmentId: string, live: boolean, deviceToken?: string) => { machineUnpaired(environmentId, live, deviceToken).catch(() => {}); };
 function startApp() {
   prunePickedFiles();
   loadPrefsSync();
-  startHostRuntime({ onUnpaired: (environmentId, live, deviceToken) => { machineUnpaired(environmentId, live, deviceToken).catch(() => {}); } });
+  startHostRuntime({ onUnpaired });
   startPhoneAlerts({ isVisible: sessionOnScreen });
 }
+const startedElsewhere = () => {};
 
-function Root() {
-  useState(startApp);
+async function startSampleApp() {
+  if (!loadSampleSource) throw new Error('Sample data is development-only');
+  const { startSampleSource } = await loadSampleSource();
+  startHostRuntime({ onUnpaired, connect: await startSampleSource() });
+}
+
+function SampleRoot() {
+  const [failure, setFailure] = useState<string>();
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let live = true;
+    startSampleApp().then(() => { if (live) setReady(true); }, (error: unknown) => { if (live) setFailure(`Sample data did not start: ${errorMessage(error)}`); });
+    return () => { live = false; closeHostRuntime(); };
+  }, []);
+  if (failure) return <ThemeProvider><View style={styles.root} onLayout={hideSplash}><StateView message={failure} /></View></ThemeProvider>;
+  return ready ? <Root sample /> : null;
+}
+
+function Root({ sample = false }: { sample?: boolean }) {
+  useState(sample ? startedElsewhere : startApp);
   const preferenceError = usePrefs().error;
   useAnnouncement(preferenceError);
   const records = useSavedMachines();
@@ -47,14 +70,14 @@ function Root() {
   useEffect(() => {
     let live = true;
     const stop = watchCredentials(setMachines);
-    const stopWidgets = startWidgetSnapshots();
-    void registerWidgetTasks();
+    const stopWidgets = sample ? startedElsewhere : startWidgetSnapshots();
+    if (!sample) void registerWidgetTasks();
     const tokens = loadUntilRead(AppState, () => loadMachineTokens().then(() => { if (live) setMessage(undefined); }, (error: unknown) => {
       if (live) setMessage(keychainInteractionNotAllowed(error) ? undefined : `Saved machines unavailable: ${errorMessage(error)}`);
       throw error;
     }));
     return () => { live = false; tokens.stop(); stop(); stopWidgets(); closePhoneAlerts(); closeHostRuntime(); };
-  }, []);
+  }, [sample]);
   useMachineSettings(records.filter(record => record.state === 'paired').map(record => record.environmentId));
   return (
     <>
@@ -69,7 +92,7 @@ export default function App() {
   return <GestureHandlerRootView style={styles.root}>
     <SafeAreaProvider>
       <KeyboardProvider>
-        <MotionProvider><Root /></MotionProvider>
+        <MotionProvider>{SYNTHETIC_CASE === undefined ? <Root /> : <SampleRoot />}</MotionProvider>
       </KeyboardProvider>
     </SafeAreaProvider>
   </GestureHandlerRootView>;

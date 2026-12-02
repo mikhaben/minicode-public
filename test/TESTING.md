@@ -111,17 +111,17 @@ is unchanged.
 Platform: ios (Minicode and MiniBot)
 Driver: XcodeBuildMCP for exploratory accessibility inspection; no checked-in driven phone suite. The test skill has no XcodeBuildMCP playbook.
 
-**Launch**: a repeatable isolated UI-suite launch command and readiness signal are unavailable. Build/setup instructions live in [DEV.md](../DEV.md) and [MiniBot's README](../mobile/minibot-mobile/README.md); a successful build alone is not readiness. Do not install on an owner's device or use real machine pairings as test setup.
+**Launch**: `pnpm demo --app minicode|minibot --platform ios --device <booted simulator udid>` starts an owned Metro with the app's synthetic source and relaunches the installed debug build on it ([DEV.md](../DEV.md#open-the-apps-on-sample-data)); `node --test desktop/scripts/demo.test.mjs` covers its port, project-root, device and cleanup refusals. Its readiness is Metro serving this checkout, not the app's rendered state, and a repeatable UI suite is still unavailable. Build/setup instructions live in [DEV.md](../DEV.md) and [MiniBot's README](../mobile/minibot-mobile/README.md); a successful build alone is not readiness. Do not install on an owner's device or use real machine pairings as test setup.
 
 **Doctor**: unavailable. No repository command verifies the selected simulator, build, run-owned Metro endpoint, synthetic source and authenticated state together. A responding Metro endpoint alone is insufficient.
 
-**Auth**: MiniBot's development-only [synthetic source](../mobile/minibot-mobile/src/app/source.synthetic.ts) creates mock machines without real credentials. Minicode's [entry point](../mobile/minicode-mobile/index.ts) has no installed demo source or repeatable simulator auth seed. An untracked injected harness is not a supported proof contract.
+**Auth**: MiniBot's development-only [synthetic source](../mobile/minibot-mobile/src/app/source.synthetic.ts) creates mock machines without real credentials. Minicode's development-only [sample source](../mobile/minicode-mobile/src/app/source.synthetic.ts) pairs one mock "Sample Mac" with an in-memory token when Metro has `EXPO_PUBLIC_MINICODE_SOURCE=host-mock`; [sourceMode](../mobile/minicode-mobile/src/app/sourceMode.ts) keeps its files in `Caches/minicode-synthetic`, and [its tests](../mobile/minicode-mobile/src/app/sampleSource.test.tsx) require planted owner files and the Keychain untouched. An untracked injected harness is not a supported proof contract.
 
-**Seed / reset**: MiniBot development links choose a synthetic source case; source selection is in [App](../mobile/minibot-mobile/App.tsx). Minicode simulator seed/reset is unavailable. Never reset owner preferences or SecureStore to manufacture isolation.
+**Seed / reset**: MiniBot development links choose a synthetic source case; source selection is in [App](../mobile/minibot-mobile/App.tsx). Minicode's case is fixed when Metro starts (`EXPO_PUBLIC_MINICODE_CASE`, default `agents`); a relaunch or JavaScript reload empties its sample folder and starts from the fixtures. Never reset owner preferences or SecureStore to manufacture isolation.
 
-**Fixture**: MiniBot's `source=host-mock` uses `createMockHost`, including the `visuals` case, with no real harness. It is not a recorded agent replay. Minicode's Jest fixtures exercise synthetic machines at component level; no checked-in simulator harness provides equivalent isolation. Do not substitute a real agent.
+**Fixture**: MiniBot's `source=host-mock` uses `createMockHost`, including the `visuals` case, with no real harness. It is not a recorded agent replay. Minicode's sample source serves `createMockHost` scenarios `agents`, `demo` and `empty` in-process. Do not substitute a real agent.
 
-**Routes**: after Metro loads, `minibot-public://dev?source=host-mock&case=visuals` opens the visuals fixture; `minibot-public://dev?source=host-mock&case=populated&screen=subagents/minibot-synthetic/native-agent-parent` opens the synthetic sub-agent page. Minicode has no mapped synthetic simulator route.
+**Routes**: after Metro loads, `minibot-public://dev?source=host-mock&case=visuals` opens the visuals fixture; `minibot-public://dev?source=host-mock&case=populated&screen=subagents/minibot-synthetic/native-agent-parent` opens the synthetic sub-agent page. Minicode has no deep-link route into or out of sample data.
 
 **Handles**: use accessibility labels or test IDs exposed by the component, not coordinates or tab order. [MiniBot SheetCard](../mobile/minibot-mobile/src/modals/SheetCard.tsx) keeps controls individually accessible. The tab-role row driver workaround is `touch` down/up on an elementRef when `tap` cannot target it. Text entry that reports success without changing the field is a driver gap, not permission to call `onChangeText` through Metro's inspector.
 
@@ -137,8 +137,8 @@ Driver limits: a left-edge swipe preset can land as a tap, and restarting `backb
 
 ## Not covered
 
-- MiniBot on Android: no mapped emulator driver, launch/doctor, suite or artifact/cleanup contract.
+- MiniBot on Android: `pnpm demo` can open an explicit emulator, but no driver, doctor, suite or artifact contract exists, and no Android run has been recorded.
 - Phone replay: neither phone has a checked-in phone replay target.
-- Repeatable simulator text entry, Minicode synthetic simulator setup, and joined phone send/revise/reload journeys are not driven by a checked-in suite. Component tests and MiniBot development links provide narrower evidence.
+- Repeatable simulator text entry and joined phone send/revise/reload journeys are not driven by a checked-in suite. Component tests and MiniBot development links provide narrower evidence.
 - Installed-app service control, notifications, global hotkeys and owner files. Replay exercises
   the real native views and daemon with silent effects, not the installed app's OS integration.

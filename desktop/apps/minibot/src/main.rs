@@ -90,7 +90,7 @@ fn main() {
         }
         minicode_ui::field::bind_keys(cx);
         minicode_ui::text_selection::bind_keys(cx);
-        let notifications = if launch.screenshot.is_some() {
+        let notifications = if launch.screenshot.is_some() || launch.mock.is_some() {
             app::notify_host::Effects::silent()
         } else {
             app::notify_host::Effects::system()

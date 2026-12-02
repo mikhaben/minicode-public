@@ -1,4 +1,5 @@
 import { File, Paths } from 'expo-file-system';
+import { storageRoot } from '../app/sourceMode';
 import * as ImagePicker from 'expo-image-picker';
 import { errorMessage } from '../app/types';
 import { toast } from '../ui/Toast';
@@ -27,7 +28,7 @@ export async function chooseBackgroundPhoto(): Promise<boolean> {
     asset = picked.canceled ? undefined : picked.assets[0];
   } catch (error) { toast({ text: `Couldn't open your photos: ${errorMessage(error)}` }); return false; }
   if (!asset) return false;
-  const copy = new File(Paths.document, `chat-background-${crypto.randomUUID()}${Paths.extname(asset.uri) || '.jpg'}`);
+  const copy = new File(storageRoot('document'), `chat-background-${crypto.randomUUID()}${Paths.extname(asset.uri) || '.jpg'}`);
   try { new File(asset.uri).copy(copy); } catch (error) { toast({ text: `Couldn't keep the photo: ${errorMessage(error)}` }); return false; }
   const previous = prefsSnapshot().prefs.chatBackground.photo;
   if (!savePrefs(prefs => ({ chatBackground: { kind: 'photo', strength: prefs.chatBackground.strength, photo: copy.uri } }))) { remove(copy.uri); return false; }

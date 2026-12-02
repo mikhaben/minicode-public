@@ -4,8 +4,9 @@ import { host } from '@minicode/host';
 import { createDiskCaches } from '@minicode/platform-native';
 import { machineProbing, machineStatus, machineSubscribe, onMachineProbing, onMachineStatus } from '../app/hostRuntime';
 import { nativeSessionCache } from './sessionStoreState';
+import { storageRoot } from '../app/sourceMode';
 
-export const machineCaches = createDiskCaches({ appState: AppState, draftEnvironment: key => { const at = key.indexOf(':'); return at > 0 ? key.slice(0, at) : undefined; } });
+export const machineCaches = createDiskCaches({ appState: AppState, draftEnvironment: key => { const at = key.indexOf(':'); return at > 0 ? key.slice(0, at) : undefined; }, roots: { cache: storageRoot('cache'), document: storageRoot('document') } });
 export const liveCatalogs = new Set<string>();
 export const catalogConfirmed = new Set<(environmentId: string) => void>();
 export const machineDataDisposed = new Set<(environmentId: string) => void>();
