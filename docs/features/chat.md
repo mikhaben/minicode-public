@@ -112,7 +112,7 @@ Visual proof recipes use the [off-screen capture convention](../../test/TESTING.
 | Prompt history (`--test capture_picker`) | `capture_prompt_history_picker` | `PICKER_CAPTURE_OUT` |
 | Queue edits and attachment counts | `capture_queue_states` | `QUEUE_CAPTURE_OUT` |
 | Simplified feed and sent attachments | `capture_simple_feed`, `capture_sent_attachments` | `SIMPLE_FEED_CAPTURE_OUT` |
-| Minicode Edge Light, including a pending question with Other closed and open | `capture_drop_light_states` | `DROP_LIGHT_CAPTURE_OUT` |
+| Minicode Edge Light with a custom accent, cancellation, refusal and attachment | `capture_drop_light_states` | `DROP_LIGHT_CAPTURE_OUT` |
 | MiniBot Edge Light in Night and Day (`--bin minibot-native`) | `capture_minibot_drop_light_night_and_day` | `DROP_LIGHT_CAPTURE_OUT` |
 | Pending sends and first chat | `capture_pending_sends_settling_leaving_and_starting_a_chat` | `PENDING_SEND_CAPTURE_OUT` |
 | Scroll during anchored Undo | `capture_an_anchored_send_scrolled_during_undo` | `FEED_SEND_CAPTURE_OUT` |
