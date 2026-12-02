@@ -142,7 +142,7 @@ pub struct NewSession {
     error: Option<String>,
     opening: Option<(Worktree, oneshot::Sender<Result<(), String>>)>,
     overview_open: bool,
-    tide: crate::composer::tide::Tide,
+    drop_light: Entity<minicode_ui::drop_light::DropLight>,
     _loading: Task<()>,
     _creating: Option<Task<()>>,
     picker: Entity<ProjectPicker>,
@@ -163,7 +163,7 @@ impl NewSession {
         let opener = cx.weak_entity();
         let composer = cx.new(|cx| {
             let mut composer = Composer::new(None, false, machine.clone(), cx);
-            composer.hand_drops_to_tide();
+            composer.host_file_drops();
             composer.select_draft_worktrees_with(Rc::new(move |tree: Worktree, cx: &mut App| {
                 opener
                     .update(cx, |session, cx| session.open_in_worktree(tree, cx))
@@ -233,7 +233,7 @@ impl NewSession {
             error: None,
             opening: None,
             overview_open: false,
-            tide: Default::default(),
+            drop_light: crate::composer::file_drop::new(cx),
             picker,
             _loading: Task::ready(()),
             _creating: None,
@@ -792,16 +792,11 @@ impl Render for NewSession {
         let theme = *theme(cx);
         let notice = self.notice(cx);
         let overview = self.render_overview_button(&theme, cx);
-        let tide = crate::composer::tide::draw(self, window, cx);
-        crate::composer::tide::host(div(), cx)
-            .id("new-session")
-            .debug_selector(|| "new-session".to_owned())
-            .relative()
+        let content = div()
             .flex()
-            .flex_1()
-            .min_h_0()
-            .size_full()
-            .child(tide.hover)
+            .flex_col()
+            .absolute()
+            .inset_0()
             .children(crate::settings::background::project_layer(
                 (self.machine.id == minicode_connection::machines::MachineId::local())
                     .then_some(self.cwd.as_str()),
@@ -814,9 +809,16 @@ impl Render for NewSession {
                     .when_some(notice, |column, notice| {
                         column.child(session_notice(&theme, notice))
                     })
-                    .child(tide.dock.apply(div().w_full()).child(self.composer.clone())),
-            )
-            .children(tide.layer)
+                    .child(self.composer.clone()),
+            );
+        crate::composer::file_drop::zone(self, div(), content, cx)
+            .id("new-session")
+            .debug_selector(|| "new-session".to_owned())
+            .relative()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .size_full()
             .child(
                 div()
                     .absolute()
@@ -827,12 +829,12 @@ impl Render for NewSession {
     }
 }
 
-impl crate::composer::tide::TideHost for NewSession {
-    fn tide(&mut self) -> &mut crate::composer::tide::Tide {
-        &mut self.tide
+impl crate::composer::file_drop::DropHost for NewSession {
+    fn drop_light(&self) -> &Entity<minicode_ui::drop_light::DropLight> {
+        &self.drop_light
     }
 
-    fn tide_composer(&self) -> &Entity<Composer> {
+    fn drop_composer(&self) -> &Entity<Composer> {
         &self.composer
     }
 }

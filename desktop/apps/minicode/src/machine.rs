@@ -12,6 +12,12 @@ pub struct Machine {
     pub id: MachineId,
 }
 
+impl From<Machine> for (Entity<Machines>, MachineId) {
+    fn from(machine: Machine) -> Self {
+        (machine.machines, machine.id)
+    }
+}
+
 impl Machine {
     pub fn local(
         machines: Entity<Machines>,

@@ -4,6 +4,7 @@ import { KeyboardChatScrollView } from 'react-native-keyboard-controller';
 import Animated, { Easing, Keyframe, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { localDay, quietDial } from '@minicode/core';
+import { createFeedLinkViewport, FeedLinkVisibility } from '@minicode/ui-native';
 import { useConnection } from '../data/machines';
 import { whenIdle } from '../data/storeKit';
 import { useMotionPlays } from '../motion/MotionProvider';
@@ -164,23 +165,27 @@ const REPLY_ENTER = new Keyframe({
  * reply it started on the agents' side (D237), less reports whose senders have rows anywhere in
  * the feed; with none left, the turn takes no room.
  */
-const TurnRow = memo(function TurnRow({ turn, editable, noteId, day, enters, endsWith, onLayout, onMeasure, onRow }: {
+const TurnRow = memo(function TurnRow({ turn, editable, noteId, day, enters, endsWith, onLayout, onMeasure, onRow, onLinkLayout, links }: {
   turn: Turn; editable: boolean; noteId?: string; day?: number; enters: boolean; endsWith?: string; onLayout?: (event: LayoutChangeEvent) => void; onMeasure?: (id: string, height: number) => void;
   onRow: (id: string, view: View | null) => void;
+  onLinkLayout: (id: string, event: LayoutChangeEvent) => void;
+  links: ReturnType<typeof createFeedLinkViewport>;
 }) {
   const rowed = useContext(AgentPlacementContext)?.rowed;
   const reports = turn.kind === 'user' && turn.envelope?.kind === 'report' && turn.block.agentMessages
     ? rowed ? turn.block.agentMessages.filter(message => !rowed.has(message.from)) : turn.block.agentMessages : undefined;
   const room = !reports || reports.length > 0 || day !== undefined;
   const user = turn.kind === 'user' && !reports;
-  return <View ref={view => { onRow(turn.id, view); return () => onRow(turn.id, null); }} style={room && styles.item}
-    onLayout={event => { onMeasure?.(turn.id, event.nativeEvent.layout.height); onLayout?.(event); }} testID={`turn:${turn.id}`}>
-    <Animated.View testID={`enter:${turn.id}`} entering={enters ? user ? MESSAGE_ENTER : REPLY_ENTER : undefined} style={user && styles.fromCorner}>
+  const linkVisibility = useMemo(() => links.row(turn.id), [links, turn.id]);
+  const ref = useCallback((view: View | null) => { onRow(turn.id, view); return () => onRow(turn.id, null); }, [onRow, turn.id]);
+  return <View ref={ref} style={room && styles.item}
+    onLayout={event => { onMeasure?.(turn.id, event.nativeEvent.layout.height); onLinkLayout(turn.id, event); onLayout?.(event); }} testID={`turn:${turn.id}`}>
+    <FeedLinkVisibility value={linkVisibility}><Animated.View testID={`enter:${turn.id}`} entering={enters ? user ? MESSAGE_ENTER : REPLY_ENTER : undefined} style={user && styles.fromCorner}>
       {day !== undefined && <DaySeparator at={day} />}
       {turn.kind === 'agent' ? <AgentTurn turn={turn} noteId={noteId} {...(endsWith === undefined ? {} : { inStepWith: endsWith })} />
         : reports ? reports.length > 0 && <AgentReports messages={reports} />
         : <><UserTurn turn={turn} editable={editable} /><TurnAgents turnId={turn.id} /></>}
-    </Animated.View>
+    </Animated.View></FeedLinkVisibility>
   </View>;
 });
 
@@ -270,7 +275,12 @@ function TranscriptView({ sessionId, turns, editableId, notes, inputs, headerIns
   const plays = useMotionPlays();
   const frame = useRef<View>(null);
   const rows = useRef(new Map<string, View>());
-  const onRow = useCallback((id: string, view: View | null) => { if (view) rows.current.set(id, view); else rows.current.delete(id); }, []);
+  const linkRows = useRef(new Map<string, { y: number; height: number }>());
+  const [links] = useState(createFeedLinkViewport);
+  const onRow = useCallback((id: string, view: View | null) => {
+    if (view) rows.current.set(id, view);
+    else { rows.current.delete(id); linkRows.current.delete(id); }
+  }, []);
   /** In place, at its end or its target message; it fades in once, from its first frame. */
   const placed = useRef(false);
   const fade = useSharedValue(0);
@@ -339,6 +349,16 @@ function TranscriptView({ sessionId, turns, editableId, notes, inputs, headerIns
   }, [settle]);
   /** The offset and insets of the latest scroll. */
   const scrolled = useRef<{ y: number; inset?: NativeScrollEvent['contentInset'] }>({ y: 0 });
+  const updateLinkVisibility = useCallback(() => {
+    if (!placed.current) return;
+    const top = scrolled.current.y;
+    const bottom = top + viewport.current;
+    links.show([...linkRows.current].filter(([, row]) => row.y < bottom && row.y + row.height > top).map(([id]) => id));
+  }, [links]);
+  const onLinkLayout = useCallback((id: string, event: LayoutChangeEvent) => {
+    linkRows.current.set(id, event.nativeEvent.layout);
+    updateLinkVisibility();
+  }, [updateLinkVisibility]);
   const track = useCallback((y: number, height: number, view: number) => {
     const fromEnd = height - y - view;
     atEnd.current = fromEnd <= END_SLOP;
@@ -348,12 +368,13 @@ function TranscriptView({ sessionId, turns, editableId, notes, inputs, headerIns
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement, contentInset } = event.nativeEvent;
     scrolled.current = { y: contentOffset.y, inset: contentInset };
+    updateLinkVisibility();
     track(contentOffset.y, contentSize.height, layoutMeasurement.height);
     if (more && contentOffset.y < layoutMeasurement.height) growWindow();
     if (dragging.current || momentum.current) return;
     const bounded = offsetInBounds(event.nativeEvent);
     if (bounded !== undefined) list.current?.scrollTo({ y: bounded, animated: false });
-  }, [more, growWindow, track]);
+  }, [more, growWindow, track, updateLinkVisibility]);
   /**
    * The same bound when only the content or the viewport changed: iOS keeps the offset as either
    * shrinks under it and sends no scroll event (RN 0.86 RCTEnhancedScrollView
@@ -417,6 +438,7 @@ function TranscriptView({ sessionId, turns, editableId, notes, inputs, headerIns
     }
     if (placed.current) return;
     placed.current = true;
+    updateLinkVisibility();
     traceOpen(sessionId, 'fade start');
     fade.set(withTiming(1, { duration: FADE_MS }, finished => { 'worklet'; if (finished) scheduleOnRN(onFaded); }));
     deadline.current = setTimeout(() => {
@@ -424,7 +446,7 @@ function TranscriptView({ sessionId, turns, editableId, notes, inputs, headerIns
       traceOpen(sessionId, 'fade deadline');
       onFaded();
     }, FADE_DEADLINE_MS);
-  }, [sessionId, shown.length, turns, targetId, start, firstShown, headerInset, heights, scrollEnd, fade, onFaded]);
+  }, [sessionId, shown.length, turns, targetId, start, firstShown, headerInset, heights, scrollEnd, fade, onFaded, updateLinkVisibility]);
   useLayoutEffect(() => {
     const turnId = revealing.current;
     if (turnId === undefined || !rows.current.has(turnId)) return;
@@ -457,7 +479,7 @@ function TranscriptView({ sessionId, turns, editableId, notes, inputs, headerIns
     <View ref={frame} testID="transcript-frame" style={styles.container}>
       {turns.length ? <Animated.View testID="transcript-fade" style={[styles.container, whole ? styles.whole : fadeIn]}><ChatScroll ref={list} testID="transcript" maintainVisibleContentPosition={anchored ? MAINTAIN : undefined}
         contentContainerStyle={[styles.content, { paddingTop: headerInset }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
-        onLayout={event => { viewport.current = event.nativeEvent.layout.height; keepInContent(); }} onContentSizeChange={onContentSizeChange}
+        onLayout={event => { viewport.current = event.nativeEvent.layout.height; keepInContent(); updateLinkVisibility(); }} onContentSizeChange={onContentSizeChange}
         onScroll={onScroll} scrollEventThrottle={16}
         onScrollBeginDrag={() => { dragging.current = true; following.current = false; easing.current = false; }}
         onScrollEndDrag={event => { if (!event.nativeEvent.velocity?.y) settle(); }}
@@ -465,7 +487,7 @@ function TranscriptView({ sessionId, turns, editableId, notes, inputs, headerIns
         {shown.map((turn, index) => <TurnRow key={turn.id} turn={turn} editable={turn.id === editableId} day={days.get(turn.id)} enters={plays && !opened.has(turn.id) && !steerSplit(turn, shown[index + 1])} {...(turn.id === endId && !live ? { endsWith: sessionId } : {})}
           noteId={turn.kind === 'agent' && turn.noteBlockId ? notes.get(turn.noteBlockId) : undefined}
           {...(turn.id === targetId ? { onLayout: onTargetLayout } : {})}
-          {...(heights ? { onMeasure: measure } : {})} onRow={onRow} />)}
+          {...(heights ? { onMeasure: measure } : {})} onRow={onRow} onLinkLayout={onLinkLayout} links={links} />)}
         {footer}
         {open && <View style={styles.request}><RequestCard request={open} /></View>}
         {live && <TurnLine turn={live} reconnecting={reconnecting} inStepWith={sessionId} style={styles.request} />}

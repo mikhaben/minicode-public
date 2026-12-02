@@ -5,8 +5,7 @@ import { useIsFocused } from '@react-navigation/native';
 import Animated, { Easing, Keyframe, useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { useStoreSelector } from '@minicode/client/react';
-import { UITextView } from '@bsky.app/react-native-uitextview';
-import { ANSWER_PLACEHOLDER, FileOpenProvider, answerFieldLabel, textViewAccessibility, useCalmShown, useClock, useComposerAnswer, useComposerInUse, useGrowingHeight, userBubbleWidth } from '@minicode/ui-native';
+import { ANSWER_PLACEHOLDER, FeedLinkRow, FeedLinksProvider, FileOpenProvider, answerFieldLabel, createFeedLinkViewport, useCalmShown, useClock, useComposerAnswer, useComposerInUse, useGrowingHeight, userBubbleWidth } from '@minicode/ui-native';
 import { useLastRead, useMascots } from '@minicode/minibot/react';
 import { queuedSendProjected, type QueuedSendView, type SessionRef } from '@minicode/client';
 import { agentReceipts, archiveConversation, confirmDeleteArchived, conversationQueueable, deleteConversation, unarchiveConversation, conversationStatus, failureCopy, queuedAutomation, queuedMessageCopy, receiptsByTurn, retryableTurnId, subagentPanel, turnActivity, type Mascot, type BackgroundCommandRow, type AgentReceipt as Receipt, type SubagentPanel, type SubagentRow } from '@minicode/minibot';
@@ -37,7 +36,7 @@ import { useSessionAgent } from './sessionAgent';
 import { StatePanel } from '../ui/StatePanel';
 import { LiveDots } from '../ui/LiveDots';
 import { IconButton } from '../settings/controls';
-import { Asked, openSubagent, SubagentsPill, SubagentRuntime } from './SubagentParts';
+import { Asked, openSubagent, SentText, SubagentsPill, SubagentRuntime } from './SubagentParts';
 import { SessionFace } from './SessionFace';
 import { Batch, LiveBatch } from './Activity';
 import { BackgroundTask } from './BackgroundTasks';
@@ -161,7 +160,7 @@ const TurnRow = memo(function TurnRow({ turn, target, mascot, enabled, profile, 
   const from = turn.kind === 'user' && turn.envelope?.kind === 'message' ? turn.envelope.from : undefined, mine = turn.kind === 'user' && !from;
   return <Animated.View testID={`enter:${turn.id}`} entering={entrance} style={[styles.turn, mine && styles.user]}>{mine && !!turn.block.attachments?.length && <View style={styles.sentFiles}>{turn.block.attachments.map(file => <TranscriptAttachment key={file.blobId ?? file.name} file={file} environmentId={target.environmentId} sent />)}</View>}{(!mine || !!turn.copyText.trim()) && <View style={[styles.messageContent, mine && [styles.bubble, { maxWidth: userBubbleWidth(turn.copyText) }]]}>
     {from && sender && turn.kind === 'user' && turn.envelope ? <Asked {...sender(turn.envelope)} text={readableAutomationText(turn.copyText)} actions={actions} />
-      : turn.kind === 'user' ? <UITextView selectable uiTextView {...textViewAccessibility(readableAutomationText(turn.copyText), 'text', actions)} style={[type.body, { color: colors.userInk }]}>{readableAutomationText(turn.copyText)}</UITextView>
+      : turn.kind === 'user' ? <SentText text={readableAutomationText(turn.copyText)} actions={actions} style={[type.body, { color: colors.userInk }]} ink={colors.userInk} />
       : <AgentTurn turn={turn} target={target} mascot={mascot} enabled={enabled} menu={menu.open} copy={menu.copy} profile={profile} retryableId={retryableId} main={main} nativeAgents={nativeAgents} onBackground={onBackground} subagents={subagents} />}
   </View>}</Animated.View>;
 });
@@ -276,7 +275,7 @@ export function LiveComposer({ target, session, busy = !!session?.session.busy, 
 
 /** `main` is the bot's home session: it never archives; `notice` is its failed ensure, `onRepair` ensures it again and `models` names its model. */
 export function Conversation({ target, main = false, notice, onRepair, models }: { target: SessionRef; main?: boolean; notice?: string; onRepair?: () => void; models?: Partial<Record<string, AgentModel[]>> }) {
-  const { source, machines, reconnect, machineList, synthetic, backgroundPreview } = useRuntime(), navigation = useLiveNavigation(), { profile, ref: home } = useMini(), name = profile?.name ?? 'Mini';
+  const { source, machines, reconnect, machineList, synthetic, backgroundPreview, host } = useRuntime(), navigation = useLiveNavigation(), { profile, ref: home } = useMini(), name = profile?.name ?? 'Mini';
   const placeholder = main ? `Message ${name}` : 'Message';
   const machine = useSyncExternalStore(machineList.subscribe, machineList.getSnapshot).machines.find(item => item.environmentId === target.environmentId)?.name ?? 'This machine';
   const focused = useIsFocused(), shown = useScreenShown();
@@ -422,8 +421,14 @@ export function Conversation({ target, main = false, notice, onRepair, models }:
   const restoreOutcome = useStoreSelector(source.client.commands, commands => commands.get(restoreKey)?.kind);
   const deleteOutcome = useStoreSelector(source.client.commands, commands => commands.get(deleteKey)?.kind);
   const archivedPending = [restoreOutcome, deleteOutcome].some(kind => kind === 'pending' || kind === 'uncertain');
-  const renderTurn = useCallback(({ item }: ListRenderItemInfo<Turn>) => <TurnRow turn={item} target={target} mascot={mascot} enabled={enabled} profile={profile} enters={arriving.has(item.id)} receipts={receipts.get(item.id)} onOpenRun={openRun} retryableId={retryableId} main={main} nativeAgents={nativeAgents} onBackground={openBackground} sender={item.kind === 'user' && item.envelope ? sender : undefined} subagents={item.kind === 'agent' && item.user && !item.continues ? turnSubagents.get(item.user.id)?.rows : undefined} />,
-    [target, mascot, enabled, profile, arriving, receipts, openRun, retryableId, main, nativeAgents, openBackground, sender, turnSubagents]);
+  const [links] = useState(createFeedLinkViewport);
+  const viewableLinks = useCallback(({ viewableItems }: { viewableItems: { item: Turn; isViewable: boolean }[] }) => {
+    links.show(viewableItems.filter(row => row.isViewable).map(row => row.item.id));
+  }, [links]);
+  const linkInk = colors.ink, linkSurface = colors.bg, linkOpen = colors.ok, linkMerged = colors.tone1, linkClosed = colors.attn, linkDraft = colors.ink3, linkRunning = colors.ink2;
+  const linkColors = useMemo(() => ({ ink: linkInk, surface: linkSurface, open: linkOpen, merged: linkMerged, closed: linkClosed, draft: linkDraft, running: linkRunning }), [linkInk, linkSurface, linkOpen, linkMerged, linkClosed, linkDraft, linkRunning]);
+  const renderTurn = useCallback(({ item }: ListRenderItemInfo<Turn>) => <FeedLinkRow viewport={links} id={item.id}><TurnRow turn={item} target={target} mascot={mascot} enabled={enabled} profile={profile} enters={arriving.has(item.id)} receipts={receipts.get(item.id)} onOpenRun={openRun} retryableId={retryableId} main={main} nativeAgents={nativeAgents} onBackground={openBackground} sender={item.kind === 'user' && item.envelope ? sender : undefined} subagents={item.kind === 'agent' && item.user && !item.continues ? turnSubagents.get(item.user.id)?.rows : undefined} /></FeedLinkRow>,
+    [links, target, mascot, enabled, profile, arriving, receipts, openRun, retryableId, main, nativeAgents, openBackground, sender, turnSubagents]);
   const turnKey = useCallback((turn: Turn) => `${refKey(target)}:${turn.id}`, [target]);
   const retry = () => machines.status(target.environmentId).kind === 'open' ? source.client.sessions.retry(target, 'chat') : reconnect(target.environmentId);
   const waitingMessages = queuedHere.map(send => {
@@ -531,8 +536,8 @@ export function Conversation({ target, main = false, notice, onRepair, models }:
     if (action === 'archive') await archive();
     else if (action === 'stop') await stop();
   }
-  return <FileOpenProvider value={files}><CellTop.Provider value={reportCellTop}><View testID="conversation" style={styles.screen}>
-    <FlatList ref={setList} testID="live-transcript" style={{ opacity: feed.placed ? 1 : 0 }} data={shownTurns} CellRendererComponent={TurnCell} initialNumToRender={feed.initialCount} maintainVisibleContentPosition={KEEP_VISIBLE} onLayout={event => { measured.current.viewport = event.nativeEvent.layout.height; setFits(measured.current.content > 0 && measured.current.content - room <= event.nativeEvent.layout.height); feed.onViewport(event.nativeEvent.layout.height); readEnd(); }} keyExtractor={turnKey} renderItem={renderTurn} {...MEMOIZED_ITEM_RENDERER}
+  return <FeedLinksProvider key={refKey(target)} call={host.call} env={target.environmentId} cwd={session.session.cwd} fileCwd={sessionCwd} active={shown && foreground && status.kind === 'open'} colors={linkColors}><FileOpenProvider value={files}><CellTop.Provider value={reportCellTop}><View testID="conversation" style={styles.screen}>
+    <FlatList ref={setList} testID="live-transcript" style={{ opacity: feed.placed ? 1 : 0 }} data={shownTurns} CellRendererComponent={TurnCell} initialNumToRender={feed.initialCount} maintainVisibleContentPosition={KEEP_VISIBLE} onLayout={event => { measured.current.viewport = event.nativeEvent.layout.height; setFits(measured.current.content > 0 && measured.current.content - room <= event.nativeEvent.layout.height); feed.onViewport(event.nativeEvent.layout.height); readEnd(); }} keyExtractor={turnKey} renderItem={renderTurn} onViewableItemsChanged={viewableLinks} {...MEMOIZED_ITEM_RENDERER}
       ListFooterComponent={<View style={styles.footer}><SubagentsPill target={target} enabled={enabled} rows={subagents.filter(row => row.turnId === undefined || !placed.has(row.turnId))} />
         {session.session.queuedMessages?.map(message => {
           const reports = agentReceipts(message, helpers);
@@ -570,7 +575,7 @@ export function Conversation({ target, main = false, notice, onRepair, models }:
     </DockSurface>}
     {island && <MachineIsland top={Math.max(54, inset.top) + 58} connecting={false} title={island.title} detail={island.detail} action={island.action} />}
     {!main && <TaskChrome target={target} title={sessionDisplayTitle(session.session.title, session.session.harness as HarnessId)} status={conversationStatus(index.rows.find(row => row.id === target.sessionId), session, turns)} read={state} readOnly={child && (state.kind !== 'stale' || state.cause === 'resync')} onActions={() => { void actions(); }} />}
-  </View></CellTop.Provider></FileOpenProvider>;
+  </View></CellTop.Provider></FileOpenProvider></FeedLinksProvider>;
 }
 const CellTop = createContext<(turnId: string, top: number) => void>(() => {});
 function TurnCell({ item, style, onLayout, children }: CellRendererProps<Turn>) {

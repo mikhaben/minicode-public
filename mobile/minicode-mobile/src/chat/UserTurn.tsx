@@ -1,5 +1,5 @@
-import { memo, useContext } from 'react';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { memo, useContext, useMemo } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { handoffLabel, isAgentReport, readableAutomationText } from '@minicode/core';
 import { OPACITY, type ThemeTokens } from '@minicode/theme';
 import type { AutomationSender } from '@minicode/protocol';
@@ -9,7 +9,7 @@ import { HarnessLogo } from '../ui/HarnessLogo';
 import { Icon } from '../ui/Icon';
 import { MessageAttachments } from './attachments/MessageAttachments';
 import { useChat } from './chatContext';
-import { linkRuns, textViewAccessibility, userBubbleWidth } from '@minicode/ui-native';
+import { sentLinkContent, textViewAccessibility, useSentLinkRuns, userBubbleWidth } from '@minicode/ui-native';
 import { HostDraftActions } from './HostDraftActions';
 import type { UserMessageBlock, UserTurnView } from './turns';
 import type { MachineKey } from '../data/machines';
@@ -20,7 +20,7 @@ import { AgentSenderLine } from './AgentSenderLine';
 import { AgentReports } from './AgentReport';
 import { useSlashParts } from './CommandKinds';
 import { UITextView } from '@bsky.app/react-native-uitextview';
-import { MessagePress } from './MessageText';
+import { selectableMessage } from './MessageText';
 
 
 /** The sender's signature opens its session when the machine lists it. */
@@ -73,17 +73,16 @@ export function UserBubble({ machineKey, block, text = block.text, incoming = fa
   const styles = useStyles(makeStyles);
   const theme = useTheme();
   const parts = useSlashParts(readableAutomationText(text));
+  const runs = useSentLinkRuns(useMemo(() => parts.map(part => part.kind ? '' : part.text), [parts]));
   const content = parts.map((part, at) => part.kind
     ? <UITextView key={at} style={{ color: theme[part.kind] }}>{part.text}</UITextView>
-    : linkRuns(part.text).map((run, index) => run.url
-      ? <UITextView key={`${at}:${index}`} accessibilityRole="link" style={styles.link} onPress={() => { void Linking.openURL(run.url!); }}>{run.text}</UITextView>
-      : run.text));
+    : sentLinkContent(runs[at], UITextView, styles.link, theme.text));
   const bubble = text ? <MessageBubble incoming={incoming}>
     <UITextView selectable uiTextView {...textViewAccessibility(content)} style={styles.text}>{content}</UITextView>
   </MessageBubble> : null;
   return <>
     <MessageAttachments machineKey={machineKey} attachments={block.attachments} noteCard={block.noteCard} />
-    {bubble && <MessagePress>{bubble}</MessagePress>}
+    {bubble && selectableMessage(bubble)}
   </>;
 }
 const makeStyles = (theme: ThemeTokens) => StyleSheet.create({

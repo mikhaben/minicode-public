@@ -24,9 +24,45 @@ fn capture_inline_link_examples() {
     let out =
         std::path::PathBuf::from(std::env::var_os("LINK_CAPTURE_OUT").expect("capture output"));
     std::fs::create_dir_all(&out).expect("capture directory");
-    let user = "Please check these accounts https://x.com/MiaAI_lab, https://x.com/0xSero and compare them.\n\nSocial https://facebook.com/example https://instagram.com/example https://reddit.com/r/rust\n\nDocs https://platform.openai.com/docs https://docs.anthropic.com/start https://huggingface.co/docs\n\nMore https://apple.com https://meta.com https://mistral.ai https://midjourney.com\n\nOther https://example.invalid/page";
-    let reply = "These are separate links: [Mia on X](https://x.com/MiaAI_lab), [0xSero on X](https://x.com/0xSero).\n\nSocial https://facebook.com/example https://instagram.com/example https://reddit.com/r/rust\n\nDocs [OpenAI](https://platform.openai.com/docs), [Anthropic](https://docs.anthropic.com/start), [Hugging Face](https://huggingface.co/docs).\n\n[Apple](https://apple.com), [Meta](https://meta.com), [Mistral](https://mistral.ai), [Midjourney](https://midjourney.com), [GitHub](https://github.com/example).\n\nUnknown https://example.invalid/page\n\nCode stays code: `https://x.com/not-a-link`.";
-    for (name, width, lightness) in [("wide", 900., 9), ("narrow", 560., 30)] {
+    let user = "Compare https://x.com/example-one and https://x.com/example-two.\n\nSocial https://facebook.com/example https://instagram.com/example https://reddit.com/r/rust\n\nDocs https://platform.openai.com/docs https://docs.anthropic.com/start https://huggingface.co/docs\n\nMore https://apple.com https://meta.com https://mistral.ai https://midjourney.com\n\nOther https://example.invalid/page";
+    let reply = "These are separate links: [First on X](https://x.com/example-one), [Second on X](https://x.com/example-two), [Folder](/tmp/p1/src) and [Unknown](https://example.invalid/page).\n\nSocial https://facebook.com/example https://instagram.com/example https://reddit.com/r/rust\n\nDocs [OpenAI](https://platform.openai.com/docs), [Anthropic](https://docs.anthropic.com/start), [Hugging Face](https://huggingface.co/docs).\n\n[Apple](https://apple.com), [Meta](https://meta.com), [Mistral](https://mistral.ai), [Midjourney](https://midjourney.com), [GitHub](https://github.com/example).\n\nCode stays code: `https://x.com/not-a-link`.";
+    let mut cases = vec![
+        (
+            "wide".to_owned(),
+            900.,
+            9,
+            user.to_owned(),
+            reply.to_owned(),
+        ),
+        (
+            "narrow".to_owned(),
+            560.,
+            30,
+            user.to_owned(),
+            reply.to_owned(),
+        ),
+    ];
+    if let Some(path) = std::env::var_os("LINK_CAPTURE_CATALOG") {
+        let json = std::fs::read(path).expect("read the website catalog");
+        let catalog: Value = serde_json::from_slice(&json).expect("parse the website catalog");
+        let marks = catalog["marks"].as_array().expect("bundled marks");
+        for (page, group) in marks.chunks(24).enumerate() {
+            let mut user = String::new();
+            let mut reply = String::new();
+            for (index, mark) in group.iter().enumerate() {
+                let host = mark[0][0].as_str().expect("primary hostname");
+                let name = mark[1].as_str().expect("asset name");
+                user.push_str(&format!("https://{host}/example "));
+                reply.push_str(&format!("[{name}](https://{host}/example)   "));
+                if index % 4 == 3 {
+                    user.push('\n');
+                    reply.push_str("\n\n");
+                }
+            }
+            cases.push((format!("catalog-{:02}", page + 1), 900., 9, user, reply));
+        }
+    }
+    for (name, width, lightness, user, reply) in cases {
         let handle = runtime.handle().clone();
         let mut capture = Capture::new(minicode_ui::IconAssets);
         let theme = derive_theme(&minicode_theme::Appearance {

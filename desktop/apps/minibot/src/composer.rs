@@ -12,7 +12,7 @@ use minicode_app_client::rules::escape_stop::{
     EscapeStopDecision, EscapeStopTarget, same_escape_stop_turn,
 };
 use minicode_connection::minicode_protocol::sessions::SessionStatus;
-use minicode_theme::MiniTokens;
+use minicode_ui::drop_light::{DropLight, Palette, Payload};
 use minicode_ui::field::Paste;
 use minicode_ui::locator::{Target, locator};
 use minicode_ui::modal::{self, Phase};
@@ -49,8 +49,6 @@ const TALL_BUTTON: f32 = 40.;
 const FIELD_TEXT: TextStep = PX_15;
 const ATTACH_ICON: f32 = 20.;
 const NO_CONNECTIONS: &str = "Machine connections are unavailable here";
-const DROP_INSET: f32 = 8.;
-const DROP_FILL: f32 = 0.06;
 const PILL_GAP: f32 = 8.;
 const CARD_PAD: f32 = 8.;
 const CONTROL_GAP: f32 = 4.;
@@ -66,6 +64,7 @@ pub struct Composer {
     prompt: (String, bool),
     stopped: Option<EscapeStopTarget>,
     model: Entity<ModelPill>,
+    drop_light: Entity<DropLight>,
     lane: AnchorSlot,
     column: AnchorSlot,
     uploading: bool,
@@ -202,6 +201,7 @@ impl Composer {
             prompt,
             stopped: None,
             model,
+            drop_light: cx.new(|_| DropLight::new(|cx| Palette::minibot(minibot_tokens(cx)))),
             lane: AnchorSlot::default(),
             column: AnchorSlot::default(),
             uploading: false,
@@ -390,11 +390,7 @@ impl Composer {
             .iter()
             .filter_map(|file| Some((file.id.clone(), draft_files::decode_photo(file, cx)?)))
             .collect();
-        let local = self
-            .live
-            .read(cx)
-            .machine()
-            .is_some_and(|(_, id)| id == minicode_connection::machines::MachineId::local());
+        let local = self.local_files(cx);
         let (files, warning) =
             draft_files::add(self.drafts.read(cx).drafts.files(&key), incoming, local);
         self.drafts.update(cx, |store, cx| {
@@ -415,6 +411,24 @@ impl Composer {
             .detach();
         }
         cx.notify();
+    }
+
+    fn takes_drop(&self, cx: &App) -> bool {
+        self.shown.is_some()
+            && !unavailable(self.live.read(cx))
+            && !self
+                .live
+                .read(cx)
+                .home
+                .as_ref()
+                .is_some_and(|home| home.session.parent_session_id.is_some())
+    }
+
+    fn local_files(&self, cx: &App) -> bool {
+        self.live
+            .read(cx)
+            .machine()
+            .is_some_and(|(_, id)| id == minicode_connection::machines::MachineId::local())
     }
 
     fn remove(&mut self, id: &str, window: &mut Window, cx: &mut Context<Composer>) {
@@ -940,25 +954,26 @@ fn line_width(text: &str, color: gpui::Hsla, window: &Window) -> Pixels {
         .width
 }
 
-pub fn drop_target(composer: &Entity<Composer>, t: &MiniTokens) -> impl IntoElement {
-    let composer = composer.clone();
-    let accent = t.accent;
-    div()
-        .id("drop-target")
-        .absolute()
-        .inset(px(DROP_INSET))
-        .rounded(t.r_lg)
-        .drag_over::<ExternalPaths>(move |zone, _, _, _| {
-            zone.border_1()
-                .border_dashed()
-                .border_color(accent)
-                .bg(accent.opacity(DROP_FILL))
-        })
-        .on_drop(move |paths: &ExternalPaths, _, cx| {
-            composer.update(cx, |composer, cx| {
+pub fn drop_target(composer: &Entity<Composer>, header: Pixels, cx: &App) -> gpui::Div {
+    let view = composer.read(cx);
+    let local = view.local_files(cx);
+    let can_attach = composer.clone();
+    let attach = composer.clone();
+    minicode_ui::drop_light::Target::new(
+        div().absolute().inset_0().top(header),
+        &view.drop_light,
+        view.takes_drop(cx),
+    )
+    .route(
+        move |cx| can_attach.read(cx).takes_drop(cx),
+        move |paths: &ExternalPaths, _| Payload::from_files(&draft_files::dropped(paths), local),
+        move |paths, cx| {
+            attach.update(cx, |composer, cx| {
                 composer.add(draft_files::dropped(paths), cx)
-            });
-        })
+            })
+        },
+    )
+    .content(div())
 }
 
 #[cfg(test)]

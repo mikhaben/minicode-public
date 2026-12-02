@@ -747,6 +747,44 @@ mod tests {
     use super::*;
     use gpui::AssetSource;
 
+    #[gpui::test]
+    fn x_mark_ink_fits_within_the_globes_height(cx: &mut gpui::TestAppContext) {
+        let renderer = cx.update(|cx| cx.svg_renderer());
+        let ink_height = |path| {
+            let bytes = crate::IconAssets
+                .load(path)
+                .expect("asset lookup")
+                .expect("bundled mark");
+            let image = renderer
+                .render_single_frame(&bytes, 4.)
+                .expect("valid SVG mark");
+            let size = image.size(0);
+            let width = usize::from(size.width);
+            let height = usize::from(size.height);
+            let bytes = image.as_bytes(0).expect("rasterized ink");
+            let mut rows = bytes
+                .chunks_exact(width * 4)
+                .enumerate()
+                .filter_map(|(row, bytes)| {
+                    bytes
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .any(|pixel| pixel[3] >= 128)
+                        .then_some(row)
+                });
+            let top = rows.next().expect("visible ink");
+            let bottom = rows.next_back().unwrap_or(top);
+            (bottom + 1 - top) as f32 / height as f32
+        };
+        let x = ink_height(for_host("x.com").expect("X mark"));
+        let globe = ink_height(crate::icon::Glyph::Huge(crate::icon::HugeIcon::Globe).path());
+        assert!(
+            x <= globe,
+            "X covers {x:.3} of its tile and globe covers {globe:.3}"
+        );
+    }
+
     #[test]
     fn subdomains_share_marks_without_matching_unrelated_hosts() {
         assert_eq!(

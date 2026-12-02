@@ -1086,6 +1086,11 @@ impl X11Window {
 }
 
 impl X11WindowStatePtr {
+    pub(crate) fn xdnd_coordinate_space(&self) -> (xproto::Window, f32) {
+        let state = self.state.borrow();
+        (state.x_root_window, state.scale_factor)
+    }
+
     pub fn should_close(&self) -> bool {
         let mut cb = self.callbacks.borrow_mut();
         if let Some(mut should_close) = cb.should_close.take() {

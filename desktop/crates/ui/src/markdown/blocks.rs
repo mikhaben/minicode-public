@@ -479,6 +479,7 @@ impl Context<'_> {
             .into_any_element();
         if !text_links.is_empty() {
             return link_controls::Controls {
+                paint_web_marks: true,
                 id: controls_id,
                 child: row,
                 layout: link_layout,

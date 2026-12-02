@@ -685,7 +685,11 @@ pub fn session_column(
                 ),
         )
         .when(!read_only, |column| {
-            column.child(crate::composer::drop_target(&chat.composer, t))
+            column.child(crate::composer::drop_target(
+                &chat.composer,
+                px(HEADER_INSET + PILL_HEIGHT),
+                cx,
+            ))
         })
 }
 
@@ -922,6 +926,20 @@ mod tests {
         assert!(cx.debug_bounds(format!("{key}-stop").leak()).is_some());
         assert!(cx.debug_bounds(format!("{key}-archive").leak()).is_some());
         assert!(cx.debug_bounds("send").is_none() && cx.debug_bounds("stop").is_none());
+        let files = tempfile::tempdir().expect("synthetic files");
+        let path = files.path().join("notes.txt");
+        std::fs::write(&path, "synthetic").expect("write fixture");
+        let position = cx
+            .debug_bounds(format!("{key}-column").leak())
+            .expect("read-only chat")
+            .center();
+        cx.simulate_event(gpui::FileDropEvent::Entered {
+            position,
+            paths: gpui::ExternalPaths(vec![path].into()),
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("drop-light").is_none());
+        cx.simulate_event(gpui::FileDropEvent::Submit { position });
     }
 
     #[gpui::test]

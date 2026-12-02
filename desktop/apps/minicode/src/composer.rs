@@ -74,9 +74,9 @@ pub(crate) use pill::{
     BUTTON_GAP, PILL_RADIUS, PillParts, PillSlots, pill_button, pill_field, pill_frame,
 };
 pub(crate) use stop::stop_glyph;
+pub(crate) mod file_drop;
 mod queued;
 mod stop;
-pub(crate) mod tide;
 mod toolbar;
 mod workspace;
 
@@ -204,7 +204,7 @@ pub struct Composer {
     pill: pill::PillSlots,
     plus_focus: minicode_ui::focus::ButtonFocus,
     project_picker: Option<Entity<crate::project_picker::ProjectPicker>>,
-    tide_hosted: bool,
+    file_drops_hosted: bool,
     above_floats: bool,
     _menus: Subscription,
     _empty_keys: Subscription,
@@ -346,7 +346,7 @@ impl Composer {
             pill: pill::PillSlots::default(),
             plus_focus: minicode_ui::focus::ButtonFocus::new(cx),
             project_picker: None,
-            tide_hosted: false,
+            file_drops_hosted: false,
             above_floats: false,
             _menus: menu_events,
             _empty_keys: empty_keys,
@@ -935,7 +935,7 @@ impl Render for Composer {
             }))
             .child(self.layout_frame.probe())
             .child(pill)
-            .when(!self.tide_hosted, |frame| frame.child(drop))
+            .when(!self.file_drops_hosted, |frame| frame.child(drop))
             .children(photo)
             .children(self.render_menus(cx))
             .children(self.render_machine_menu(window, cx));

@@ -109,7 +109,7 @@ impl Transcript {
                                 .map(|meta| (link.url, meta.clone()))
                         })
                         .collect(),
-                    theme: *theme,
+                    look: crate::link_preview::LinkTextLook::Minicode(Rc::new(*theme)),
                     open: Rc::new(|url, _, cx| cx.open_url(url)),
                     marks: marks.clone(),
                     highlights: [

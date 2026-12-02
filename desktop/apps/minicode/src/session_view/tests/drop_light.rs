@@ -4,8 +4,8 @@ use std::time::Duration;
 use gpui::{ExternalPaths, FileDropEvent, Point, VisualTestContext, point, px};
 
 use super::*;
-use crate::composer::tide::Stage;
 use crate::question_form::{QUESTION_OTHER_FIELD, QuestionForm};
+use minicode_ui::drop_light::Stage;
 
 fn conversation() -> serde_json::Value {
     json!([
@@ -42,15 +42,19 @@ fn pass(cx: &mut VisualTestContext, millis: u64) {
 fn stage(opened: &mut Opened) -> Stage {
     opened
         .view
-        .read_with(opened.cx, |view, _| view.tide.stage())
+        .read_with(opened.cx, |view, cx| view.drop_light.read(cx).stage())
 }
 
 fn spots(opened: &mut Opened) -> (Point<gpui::Pixels>, Point<gpui::Pixels>) {
+    let feed = opened
+        .cx
+        .debug_bounds("session-feed")
+        .expect("the session feed");
     let dock = opened
         .cx
         .debug_bounds("session-dock")
         .expect("the composer dock");
-    (point(dock.center().x, px(24.)), dock.center())
+    (point(feed.center().x, feed.top() + px(2.)), dock.center())
 }
 
 fn file(dir: &tempfile::TempDir, name: &str, bytes: u64) -> PathBuf {
@@ -113,7 +117,7 @@ fn asked(cx: &mut gpui::TestAppContext) -> (Opened<'_>, Entity<QuestionForm>) {
     (opened, form)
 }
 
-fn below_the_horizon(opened: &mut Opened) -> Point<gpui::Pixels> {
+fn above_the_dock_bottom(opened: &mut Opened) -> Point<gpui::Pixels> {
     let dock = opened
         .cx
         .debug_bounds("session-dock")
@@ -128,7 +132,7 @@ fn answer_files(opened: &mut Opened, form: &Entity<QuestionForm>) -> usize {
 }
 
 #[gpui::test]
-fn files_dragged_over_the_pane_raise_the_tide_arm_below_the_horizon_and_land_as_cards(
+fn files_dragged_from_the_feed_to_the_dock_remain_armed_and_land_as_cards(
     cx: &mut gpui::TestAppContext,
 ) {
     let mut opened = loaded(cx);
@@ -140,24 +144,24 @@ fn files_dragged_over_the_pane_raise_the_tide_arm_below_the_horizon_and_land_as_
     });
     let caret = field.read_with(opened.cx, |field, _| field.selection().clone());
     let (upper, lower) = spots(&mut opened);
-    assert!(opened.cx.debug_bounds("drop-tide").is_none());
+    assert!(opened.cx.debug_bounds("drop-light").is_none());
     let dir = tempfile::tempdir().expect("a temporary folder");
     enter(opened.cx, upper, vec![file(&dir, "notes.txt", 9)]);
-    assert_eq!(stage(&mut opened), Stage::Risen);
-    assert!(opened.cx.debug_bounds("drop-tide").is_some());
-    assert!(opened.cx.debug_bounds("drop-tide-face").is_some());
+    assert_eq!(stage(&mut opened), Stage::Active);
+    assert!(opened.cx.debug_bounds("drop-light").is_some());
+    assert!(opened.cx.debug_bounds("drop-light-pill").is_some());
     opened
         .cx
         .simulate_event(FileDropEvent::Pending { position: lower });
     draw(opened.cx);
-    assert_eq!(stage(&mut opened), Stage::Armed);
+    assert_eq!(stage(&mut opened), Stage::Active);
     opened
         .cx
         .simulate_event(FileDropEvent::Submit { position: lower });
-    assert_eq!(stage(&mut opened), Stage::Sinking { dropped: true });
+    assert_eq!(stage(&mut opened), Stage::Leaving { dropped: true });
     pass(opened.cx, 500);
     assert_eq!(stage(&mut opened), Stage::Idle);
-    assert!(opened.cx.debug_bounds("drop-tide").is_none());
+    assert!(opened.cx.debug_bounds("drop-light").is_none());
     assert_eq!(
         composer.read_with(opened.cx, |composer, _| composer.files().len()),
         1
@@ -170,7 +174,7 @@ fn files_dragged_over_the_pane_raise_the_tide_arm_below_the_horizon_and_land_as_
 }
 
 #[gpui::test]
-fn leaving_the_window_or_pressing_escape_sinks_the_tide_with_nothing_attached(
+fn leaving_the_window_or_pressing_escape_clears_the_overlay_with_nothing_attached(
     cx: &mut gpui::TestAppContext,
 ) {
     let mut opened = loaded(cx);
@@ -179,19 +183,19 @@ fn leaving_the_window_or_pressing_escape_sinks_the_tide_with_nothing_attached(
     let dir = tempfile::tempdir().expect("a temporary folder");
     let notes = file(&dir, "notes.txt", 9);
     enter(opened.cx, lower, vec![notes.clone()]);
-    assert_eq!(stage(&mut opened), Stage::Armed);
+    assert_eq!(stage(&mut opened), Stage::Active);
     opened.cx.simulate_event(FileDropEvent::Exited);
     draw(opened.cx);
-    assert_eq!(stage(&mut opened), Stage::Sinking { dropped: false });
+    assert_eq!(stage(&mut opened), Stage::Leaving { dropped: false });
     pass(opened.cx, 500);
     assert_eq!(stage(&mut opened), Stage::Idle);
     opened.cx.update(|window, cx| {
         window.focus(&composer.read(cx).field().focus_handle(cx), cx);
     });
     enter(opened.cx, lower, vec![notes]);
-    assert_eq!(stage(&mut opened), Stage::Armed);
+    assert_eq!(stage(&mut opened), Stage::Active);
     opened.cx.simulate_keystrokes("escape");
-    assert_eq!(stage(&mut opened), Stage::Sinking { dropped: false });
+    assert_eq!(stage(&mut opened), Stage::Leaving { dropped: false });
     assert!(!opened.cx.update(|_, cx| cx.has_active_drag()));
     pass(opened.cx, 500);
     assert_eq!(stage(&mut opened), Stage::Idle);
@@ -199,18 +203,83 @@ fn leaving_the_window_or_pressing_escape_sinks_the_tide_with_nothing_attached(
 }
 
 #[gpui::test]
-fn a_drop_above_the_horizon_attaches_nothing(cx: &mut gpui::TestAppContext) {
-    let mut opened = loaded(cx);
+fn native_file_drops_cover_and_land_across_sparse_and_scrollable_feeds(
+    cx: &mut gpui::TestAppContext,
+) {
+    let mut opened = opened(cx);
     let composer = composer_of(&mut opened);
-    let (upper, _) = spots(&mut opened);
     let dir = tempfile::tempdir().expect("a temporary folder");
-    enter(opened.cx, upper, vec![file(&dir, "notes.txt", 9)]);
-    opened
-        .cx
-        .simulate_event(FileDropEvent::Submit { position: upper });
-    assert_eq!(stage(&mut opened), Stage::Sinking { dropped: false });
-    pass(opened.cx, 500);
-    assert!(composer.read_with(opened.cx, |composer, _| composer.files().is_empty()));
+    let mut attached = 0;
+    for exchanges in [1, 24] {
+        let blocks: Vec<_> = (0..exchanges)
+            .flat_map(|i| {
+                [
+                    json!({"role": "user", "id": format!("u-{i}"), "text": "Check the feed."}),
+                    json!({"role": "assistant", "id": format!("a-{i}"), "text": "Feed checked."}),
+                ]
+            })
+            .collect();
+        opened
+            .view
+            .update(opened.cx, |view, cx| view.step(snapshot(json!(blocks)), cx));
+        draw(opened.cx);
+        let feed_state = opened.view.read_with(opened.cx, |view, _| {
+            let session = &view.live().value().expect("loaded session").session;
+            assert_eq!(session.blocks.len(), exchanges * 2);
+            view.transcript.feed().state().clone()
+        });
+        if exchanges > 1 {
+            opened.view.update_in(opened.cx, |view, window, cx| {
+                view.jump_to_latest(window, cx)
+            });
+            pass(opened.cx, 500);
+            let before = feed_state.logical_scroll_top();
+            let viewport = feed_state.viewport_bounds();
+            opened.cx.simulate_event(gpui::ScrollWheelEvent {
+                position: viewport.center(),
+                delta: gpui::ScrollDelta::Pixels(point(px(0.), viewport.size.height)),
+                ..Default::default()
+            });
+            pass(opened.cx, 500);
+            let after = feed_state.logical_scroll_top();
+            assert_ne!(
+                (before.item_ix, before.offset_in_item),
+                (after.item_ix, after.offset_in_item)
+            );
+        }
+        for (x, y) in [(-1., -1.), (1., -1.), (0., 0.), (-1., 1.), (1., 1.)] {
+            let feed = opened
+                .cx
+                .debug_bounds("session-feed")
+                .expect("visible feed");
+            let inset = px(2.);
+            let at = point(
+                feed.center().x + (feed.size.width / 2. - inset) * x,
+                feed.center().y + (feed.size.height / 2. - inset) * y,
+            );
+            let name = format!("notes-{attached}.txt");
+            enter(opened.cx, at, vec![file(&dir, &name, 9)]);
+            pass(opened.cx, 700);
+            let overlay = opened.cx.debug_bounds("drop-light").expect("full overlay");
+            let dock = opened
+                .cx
+                .debug_bounds("session-dock")
+                .expect("visible composer");
+            assert_eq!(overlay.origin, feed.origin, "{at:?}");
+            assert_eq!(overlay.size.width, feed.size.width, "{at:?}");
+            assert_eq!(overlay.bottom(), dock.bottom(), "{at:?}");
+            opened
+                .cx
+                .simulate_event(FileDropEvent::Submit { position: at });
+            pass(opened.cx, 500);
+            attached += 1;
+            composer.read_with(opened.cx, |composer, _| {
+                assert_eq!(composer.files().len(), attached, "{at:?}");
+                assert!(composer.files().iter().any(|entry| entry.name == name));
+            });
+            assert!(opened.cx.debug_bounds("drop-light").is_none());
+        }
+    }
 }
 
 #[gpui::test]
@@ -223,13 +292,13 @@ fn a_file_over_the_limit_names_the_limit_over_the_target_and_attaches_nothing(
     let dir = tempfile::tempdir().expect("a temporary folder");
     let recording = file(&dir, "recording.mov", 21 * 1024 * 1024);
     enter(opened.cx, lower, vec![recording]);
-    assert_eq!(stage(&mut opened), Stage::Armed);
-    assert!(opened.cx.debug_bounds("drop-tide-refused").is_some());
-    assert!(opened.cx.debug_bounds("drop-tide-face").is_none());
+    assert_eq!(stage(&mut opened), Stage::Active);
+    assert!(opened.cx.debug_bounds("drop-light-refused").is_some());
+    assert!(opened.cx.debug_bounds("drop-light-pill").is_none());
     opened
         .cx
         .simulate_event(FileDropEvent::Submit { position: lower });
-    assert_eq!(stage(&mut opened), Stage::Sinking { dropped: false });
+    assert_eq!(stage(&mut opened), Stage::Leaving { dropped: false });
     pass(opened.cx, 500);
     composer.read_with(opened.cx, |composer, _| {
         assert!(composer.files().is_empty());
@@ -238,6 +307,74 @@ fn a_file_over_the_limit_names_the_limit_over_the_target_and_attaches_nothing(
             notice.contains("blob_upload_bytes=20971520") && notice.contains("recording.mov"),
             "{notice}"
         );
+    });
+}
+
+#[gpui::test]
+fn an_unreadable_drop_reports_the_miss_over_the_hosted_composer(cx: &mut gpui::TestAppContext) {
+    let mut opened = loaded(cx);
+    let composer = composer_of(&mut opened);
+    let (_, at) = spots(&mut opened);
+    let dir = tempfile::tempdir().expect("synthetic files");
+    let missing = dir.path().join("missing.txt");
+    enter(opened.cx, at, vec![missing]);
+    opened
+        .cx
+        .simulate_event(FileDropEvent::Submit { position: at });
+    composer.read_with(opened.cx, |composer, _| {
+        assert!(composer.files().is_empty());
+        assert!(
+            composer.file_notice().is_some(),
+            "an unreadable drop needs a refusal"
+        );
+    });
+}
+
+#[gpui::test]
+fn an_empty_feed_accepts_files_once_its_composer_unlocks(cx: &mut gpui::TestAppContext) {
+    cx.executor().allow_parking();
+    let mut opened = opened(cx);
+    let composer = composer_of(&mut opened);
+    let dir = tempfile::tempdir().expect("synthetic files");
+    opened.machines.update(opened.cx, |machines, cx| {
+        machines.connect(
+            minicode_connection::machines::MachineId("atlas".into()),
+            std::sync::Arc::new(NeverConnects),
+            cx,
+        )
+    });
+    click(opened.cx, "session-notice-try-again");
+    assert_eq!(reading(&mut opened), Reading::Loading);
+    let dock = opened
+        .cx
+        .debug_bounds("session-dock")
+        .expect("loading conversation dock");
+    let at = point(dock.center().x, dock.top() - px(30.));
+    enter(opened.cx, at, vec![file(&dir, "loading.txt", 9)]);
+    assert_eq!(stage(&mut opened), Stage::Idle);
+    opened
+        .cx
+        .simulate_event(FileDropEvent::Submit { position: at });
+    assert!(composer.read_with(opened.cx, |composer, _| composer.files().is_empty()));
+
+    opened
+        .view
+        .update(opened.cx, |view, cx| view.step(snapshot(json!([])), cx));
+    draw(opened.cx);
+    let feed = opened
+        .cx
+        .debug_bounds("empty-session")
+        .expect("empty conversation");
+    let at = point(feed.center().x, feed.top() + px(30.));
+    enter(opened.cx, at, vec![file(&dir, "empty.txt", 9)]);
+    assert_eq!(opened.cx.debug_bounds("drop-light"), Some(feed));
+    opened
+        .cx
+        .simulate_event(FileDropEvent::Submit { position: at });
+    pass(opened.cx, 340);
+    composer.read_with(opened.cx, |composer, _| {
+        assert_eq!(composer.files().len(), 1);
+        assert_eq!(composer.files()[0].name, "empty.txt");
     });
 }
 
@@ -304,7 +441,9 @@ fn a_file_dragged_over_a_dialog_covering_the_pane_raises_nothing(cx: &mut gpui::
     );
     let dir = tempfile::tempdir().expect("a temporary folder");
     enter(cx, lower, vec![file(&dir, "notes.txt", 9)]);
-    let tide = |cx: &mut VisualTestContext| view.read_with(cx, |view, _| view.tide.stage());
+    let tide = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| view.drop_light.read(cx).stage())
+    };
     assert_eq!(tide(cx), Stage::Idle);
     host.update(cx, |host, cx| {
         host.dialog = false;
@@ -312,7 +451,7 @@ fn a_file_dragged_over_a_dialog_covering_the_pane_raises_nothing(cx: &mut gpui::
     });
     cx.simulate_event(FileDropEvent::Pending { position: lower });
     draw(cx);
-    assert_eq!(tide(cx), Stage::Armed);
+    assert_eq!(tide(cx), Stage::Active);
     host.update(cx, |host, cx| {
         host.dialog = true;
         cx.notify();
@@ -320,11 +459,11 @@ fn a_file_dragged_over_a_dialog_covering_the_pane_raises_nothing(cx: &mut gpui::
     draw(cx);
     cx.simulate_event(FileDropEvent::Pending { position: lower });
     draw(cx);
-    assert_eq!(tide(cx), Stage::Sinking { dropped: false });
+    assert_eq!(tide(cx), Stage::Leaving { dropped: false });
 }
 
 #[gpui::test]
-fn a_pending_question_fades_and_lowers_with_the_composer_under_the_tide_and_lights_no_drop_zone_of_its_own(
+fn the_pending_question_and_composer_keep_their_position_during_a_drag(
     cx: &mut gpui::TestAppContext,
 ) {
     let (mut opened, _) = asked(cx);
@@ -343,17 +482,9 @@ fn a_pending_question_fades_and_lowers_with_the_composer_under_the_tide_and_ligh
     let dir = tempfile::tempdir().expect("a temporary folder");
     enter(opened.cx, upper, vec![file(&dir, "notes.txt", 9)]);
     pass(opened.cx, 500);
-    assert_eq!(stage(&mut opened), Stage::Risen);
+    assert_eq!(stage(&mut opened), Stage::Active);
     let (form_after, composer_after) = tops(&mut opened);
-    assert!(
-        composer_after > composer_before,
-        "the dock lowers as it fades"
-    );
-    assert_eq!(
-        form_after - form_before,
-        composer_after - composer_before,
-        "the question card fades with the composer instead of staying over the drop card"
-    );
+    assert_eq!((form_after, composer_after), (form_before, composer_before));
     assert!(
         opened.cx.debug_bounds("composer-drop").is_none(),
         "the written answer lights no drop zone of its own over the drop card"
@@ -361,15 +492,15 @@ fn a_pending_question_fades_and_lowers_with_the_composer_under_the_tide_and_ligh
 }
 
 #[gpui::test]
-fn a_file_dropped_on_the_tide_lands_in_an_open_written_answer_and_otherwise_in_the_composer(
+fn a_file_dropped_on_the_feed_lands_in_an_open_written_answer_and_otherwise_in_the_composer(
     cx: &mut gpui::TestAppContext,
 ) {
     let (mut opened, form) = asked(cx);
     let composer = composer_of(&mut opened);
-    let lower = below_the_horizon(&mut opened);
+    let lower = above_the_dock_bottom(&mut opened);
     let dir = tempfile::tempdir().expect("a temporary folder");
     enter(opened.cx, lower, vec![file(&dir, "spec.txt", 9)]);
-    assert_eq!(stage(&mut opened), Stage::Armed);
+    assert_eq!(stage(&mut opened), Stage::Active);
     opened
         .cx
         .simulate_event(FileDropEvent::Submit { position: lower });
@@ -381,9 +512,9 @@ fn a_file_dropped_on_the_tide_lands_in_an_open_written_answer_and_otherwise_in_t
     );
     assert_eq!(answer_files(&mut opened, &form), 0);
     click(opened.cx, "question-option-__custom__");
-    let lower = below_the_horizon(&mut opened);
+    let lower = above_the_dock_bottom(&mut opened);
     enter(opened.cx, lower, vec![file(&dir, "answer.txt", 9)]);
-    assert_eq!(stage(&mut opened), Stage::Armed);
+    assert_eq!(stage(&mut opened), Stage::Active);
     opened
         .cx
         .simulate_event(FileDropEvent::Submit { position: lower });
@@ -401,244 +532,19 @@ fn a_file_dropped_on_the_tide_lands_in_an_open_written_answer_and_otherwise_in_t
 }
 
 #[cfg(target_os = "macos")]
-const OTHER_ROW: Point<gpui::Pixels> = point(px(450.), px(612.));
-
-#[cfg(target_os = "macos")]
 #[test]
-#[ignore = "off-screen capture of the Tide drop states; DROP_TIDE_CAPTURE_OUT saves the frames"]
-fn capture_drop_tide_states() {
+#[ignore = "off-screen Edge Light frames; set DROP_LIGHT_CAPTURE_OUT"]
+fn capture_drop_light_states() {
     use crate::session_view::scroll_perf_tests::bench;
     use gpui::{AppContext as _, PlatformInput};
+
+    let out = PathBuf::from(std::env::var_os("DROP_LIGHT_CAPTURE_OUT").expect("capture output"));
+    std::fs::create_dir_all(&out).expect("capture folder");
     let runtime = minicode_connection::runtime().expect("isolated runtime");
     let mut capture = minicode_launch::headless::Capture::new(minicode_ui::IconAssets);
     let data = tempfile::tempdir().expect("isolated preferences");
     capture.app().update(|cx| {
         crate::settings::runtime::init(data.path(), cx);
-        minicode_ui::screenshot::enter_capture_mode(cx);
-    });
-    let machines = capture.app().new(|_| {
-        minicode_connection::machines::Machines::new(
-            runtime.handle().clone(),
-            crate::app::client_options(),
-        )
-    });
-    let open = |capture: &mut minicode_launch::headless::Capture, height: f32| {
-        let machines = machines.clone();
-        capture
-            .app()
-            .open_window(gpui::size(px(900.), px(height)), move |_, cx| {
-                let machine = Machine {
-                    machines,
-                    id: minicode_connection::machines::MachineId("synthetic".into()),
-                };
-                let composer = cx.new(|cx| Composer::new(None, false, machine.clone(), cx));
-                cx.new(|cx| {
-                    SessionView::new(
-                        DraftKey {
-                            environment_id: "synthetic".into(),
-                            session_id: "s-1".into(),
-                        },
-                        "s-1".into(),
-                        composer,
-                        machine,
-                        Rc::new(Clock::system()),
-                        cx,
-                    )
-                })
-            })
-            .expect("off-screen SessionView")
-    };
-    let window = open(&mut capture, 640.);
-    window
-        .update(capture.app(), |view, _, cx| {
-            view.step(snapshot(conversation()), cx)
-        })
-        .expect("seed the conversation");
-    bench::settle(&mut capture, window.into());
-    let dir = tempfile::tempdir().expect("synthetic files");
-    let spec = file(&dir, "pricing-spec.png", 186_368);
-    let tiers = file(&dir, "tiers.csv", 4_096);
-    let notes = file(&dir, "migration-notes.md", 9_216);
-    let recording = file(&dir, "checkout-recording.mov", 148 * 1024 * 1024);
-    let (upper, lower) = (point(px(450.), px(120.)), point(px(450.), px(470.)));
-    let out = std::env::var_os("DROP_TIDE_CAPTURE_OUT").map(PathBuf::from);
-    let mut idle = None;
-    let current = std::cell::Cell::new(window);
-    let mut step = |capture: &mut minicode_launch::headless::Capture,
-                    name: &str,
-                    event: Option<FileDropEvent>,
-                    want: Stage| {
-        let window = current.get();
-        if let Some(event) = event {
-            capture
-                .app()
-                .update_window(window.into(), |_, window, cx| {
-                    window.dispatch_event(PlatformInput::FileDrop(event), cx);
-                })
-                .expect("dispatch the drag");
-        }
-        bench::settle(capture, window.into());
-        let stage = window
-            .update(capture.app(), |view, _, _| view.tide.stage())
-            .expect("read the tide");
-        assert_eq!(stage, want, "{name}");
-        let image = capture
-            .app()
-            .capture_screenshot(window.into())
-            .expect("a drop state image");
-        if let Some(dir) = &out {
-            std::fs::create_dir_all(dir).expect("capture folder");
-            image
-                .save(dir.join(format!("drop-tide-{name}.png")))
-                .expect("save capture");
-        }
-        match &idle {
-            None => idle = Some(image),
-            Some(idle) => assert!(*idle != image, "{name} draws differently from idle"),
-        }
-    };
-    let entered = |at: Point<gpui::Pixels>, paths: &[&PathBuf]| {
-        Some(FileDropEvent::Entered {
-            position: at,
-            paths: ExternalPaths(paths.iter().map(|path| (*path).clone()).collect()),
-        })
-    };
-    step(&mut capture, "1-idle", None, Stage::Idle);
-    step(
-        &mut capture,
-        "2-in-window",
-        entered(upper, &[&spec]),
-        Stage::Risen,
-    );
-    step(
-        &mut capture,
-        "3-over-target",
-        Some(FileDropEvent::Pending { position: lower }),
-        Stage::Armed,
-    );
-    step(
-        &mut capture,
-        "4-dropped",
-        Some(FileDropEvent::Submit { position: lower }),
-        Stage::Idle,
-    );
-    step(
-        &mut capture,
-        "5-over-target-three",
-        entered(lower, &[&spec, &tiers, &notes]),
-        Stage::Armed,
-    );
-    step(
-        &mut capture,
-        "6-cancelled",
-        Some(FileDropEvent::Exited),
-        Stage::Idle,
-    );
-    step(
-        &mut capture,
-        "7-over-target-refused",
-        entered(lower, &[&recording]),
-        Stage::Armed,
-    );
-    step(
-        &mut capture,
-        "8-refused-dropped",
-        Some(FileDropEvent::Submit { position: lower }),
-        Stage::Idle,
-    );
-    let asked = open(&mut capture, 760.);
-    asked
-        .update(capture.app(), |view, _, cx| {
-            view.step(asking_over_the_conversation(), cx)
-        })
-        .expect("ask a question");
-    current.set(asked);
-    step(&mut capture, "q1-question-idle", None, Stage::Idle);
-    step(
-        &mut capture,
-        "q2-question-in-window",
-        entered(upper, &[&spec]),
-        Stage::Risen,
-    );
-    step(
-        &mut capture,
-        "q3-question-over-target",
-        Some(FileDropEvent::Pending { position: lower }),
-        Stage::Armed,
-    );
-    step(
-        &mut capture,
-        "q4-question-cancelled",
-        Some(FileDropEvent::Exited),
-        Stage::Idle,
-    );
-    for input in [
-        PlatformInput::MouseDown(gpui::MouseDownEvent {
-            button: gpui::MouseButton::Left,
-            position: OTHER_ROW,
-            modifiers: gpui::Modifiers::none(),
-            click_count: 1,
-            first_mouse: false,
-        }),
-        PlatformInput::MouseUp(gpui::MouseUpEvent {
-            button: gpui::MouseButton::Left,
-            position: OTHER_ROW,
-            modifiers: gpui::Modifiers::none(),
-            click_count: 1,
-        }),
-    ] {
-        capture
-            .app()
-            .update_window(asked.into(), |_, window, cx| {
-                window.dispatch_event(input, cx);
-            })
-            .expect("click Other");
-    }
-    bench::settle(&mut capture, asked.into());
-    let form = asked
-        .update(capture.app(), |view, _, _| {
-            view.question_forms().first().cloned()
-        })
-        .expect("the window is open")
-        .expect("the question");
-    assert!(
-        capture.app().update(|cx| form.read(cx).takes_tide_drop()),
-        "the click at {OTHER_ROW:?} opens Other"
-    );
-    capture.app().update(|cx| {
-        form.update(cx, |form, cx| {
-            form.other_answer().update(cx, |field, cx| {
-                field.set_text("Patch the tiers table first", cx)
-            })
-        })
-    });
-    step(&mut capture, "q5-other-idle", None, Stage::Idle);
-    step(
-        &mut capture,
-        "q6-other-in-window",
-        entered(upper, &[&tiers]),
-        Stage::Risen,
-    );
-    step(
-        &mut capture,
-        "q7-other-over-target",
-        Some(FileDropEvent::Pending { position: lower }),
-        Stage::Armed,
-    );
-    step(
-        &mut capture,
-        "q8-other-dropped",
-        Some(FileDropEvent::Submit { position: lower }),
-        Stage::Idle,
-    );
-    let answered = asked
-        .update(capture.app(), |_, _, cx| {
-            form.read(cx).pages().files.values().flatten().count()
-        })
-        .expect("the window is open");
-    assert_eq!(answered, 1, "the dropped file lands in the written answer");
-    current.set(window);
-    capture.app().update(|cx| {
         let theme = minicode_theme::derive_theme(&minicode_theme::Appearance {
             accent: Some(minicode_theme::Rgb {
                 r: 0xf5,
@@ -650,47 +556,111 @@ fn capture_drop_tide_states() {
         cx.set_global(minicode_ui::FieldColors::minicode(&theme));
         cx.set_global(theme);
     });
-    step(
-        &mut capture,
-        "9-custom-accent-in-window",
-        entered(upper, &[&spec]),
-        Stage::Risen,
-    );
-    step(
-        &mut capture,
-        "10-custom-accent-over-target",
-        Some(FileDropEvent::Pending { position: lower }),
-        Stage::Armed,
-    );
-    capture.app().update(|cx| {
-        cx.remove_global::<minicode_ui::screenshot::CaptureMode>();
+    let machines = capture.app().new(|_| {
+        minicode_connection::machines::Machines::new(
+            runtime.handle().clone(),
+            crate::app::client_options(),
+        )
     });
-    capture
+    let window = capture
         .app()
-        .update_window(window.into(), |_, window, cx| {
-            window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Exited), cx);
+        .open_window(gpui::size(px(900.), px(640.)), move |_, cx| {
+            let machine = Machine {
+                machines,
+                id: minicode_connection::machines::MachineId("synthetic".into()),
+            };
+            let composer = cx.new(|cx| Composer::new(None, false, machine.clone(), cx));
+            cx.new(|cx| {
+                SessionView::new(
+                    DraftKey {
+                        environment_id: "synthetic".into(),
+                        session_id: "s-1".into(),
+                    },
+                    "s-1".into(),
+                    composer,
+                    machine,
+                    Rc::new(Clock::system()),
+                    cx,
+                )
+            })
         })
-        .expect("dismiss the overlay");
-    let mut previous = 0;
-    for at in [0, 100, 200, 380] {
-        capture
-            .app()
-            .advance_clock(Duration::from_millis(at - previous));
-        capture.app().run_until_parked();
+        .expect("off-screen SessionView");
+    bench::settle(&mut capture, window.into());
+    window
+        .update(capture.app(), |view, _, cx| {
+            view.step(snapshot(conversation()), cx);
+            view.composer().clone().update(cx, |composer, cx| {
+                composer.set_text("Check the tiers against the spec.", cx);
+            });
+        })
+        .expect("seed the conversation");
+    bench::settle(&mut capture, window.into());
+
+    let draw = |capture: &mut minicode_launch::headless::Capture, millis, name| {
+        capture.app().advance_clock(Duration::from_millis(millis));
         capture
             .app()
             .update_window(window.into(), |_, window, cx| {
                 window.simulate_next_frame(cx);
             })
-            .expect("fade frame");
-        if let Some(out) = &out {
-            capture
-                .app()
-                .capture_screenshot(window.into())
-                .expect("fade image")
-                .save(out.join(format!("drop-tide-exit-{at}.png")))
-                .expect("save fade");
-        }
-        previous = at;
-    }
+            .expect("next frame");
+        capture.app().run_until_parked();
+        let image = capture
+            .app()
+            .capture_screenshot(window.into())
+            .expect("capture");
+        image
+            .save(out.join(format!("minicode-{name}.png")))
+            .expect("save");
+        image
+    };
+    let dispatch = |capture: &mut minicode_launch::headless::Capture, event| {
+        capture
+            .app()
+            .update_window(window.into(), |_, window, cx| {
+                window.dispatch_event(PlatformInput::FileDrop(event), cx);
+            })
+            .expect("dispatch file drag");
+        capture.app().run_until_parked();
+    };
+    let dir = tempfile::tempdir().expect("synthetic files");
+    let spec = file(&dir, "pricing-spec.md", 186_368);
+    let tiers = file(&dir, "tiers.csv", 4_096);
+    let notes = file(&dir, "migration-notes.md", 9_216);
+    let recording = file(&dir, "checkout-recording.mov", 148 * 1024 * 1024);
+    let position = point(px(450.), px(204.));
+    let entered = |paths: Vec<PathBuf>| FileDropEvent::Entered {
+        position,
+        paths: ExternalPaths(paths.into()),
+    };
+
+    let idle = draw(&mut capture, 0, "idle");
+    dispatch(
+        &mut capture,
+        entered(vec![spec.clone(), tiers.clone(), notes.clone()]),
+    );
+    let entry = draw(&mut capture, 55, "entry");
+    let active = draw(&mut capture, 405, "active");
+    dispatch(&mut capture, FileDropEvent::Exited);
+    let exit = draw(&mut capture, 45, "exit");
+    let cleared = draw(&mut capture, 115, "cleared");
+    assert_ne!(idle, entry);
+    assert_ne!(entry, active);
+    assert_ne!(active, exit);
+    assert_eq!(idle, cleared, "leaving restores the idle pixels");
+    dispatch(&mut capture, entered(vec![recording]));
+    draw(&mut capture, 460, "refused");
+    dispatch(&mut capture, FileDropEvent::Exited);
+    draw(&mut capture, 160, "refused-cleared");
+
+    dispatch(&mut capture, entered(vec![spec, tiers, notes]));
+    draw(&mut capture, 460, "before-drop");
+    dispatch(&mut capture, FileDropEvent::Submit { position });
+    draw(&mut capture, 125, "landing");
+    draw(&mut capture, 240, "attached");
+    window
+        .update(capture.app(), |view, _, cx| {
+            assert_eq!(view.composer().read(cx).files().len(), 3);
+        })
+        .expect("read attached drafts");
 }

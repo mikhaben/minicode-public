@@ -2,7 +2,7 @@ import { dirname } from 'node:path';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { createManualScheduler, createMockHost } from '@minicode/host/mock';
 import type { Block, HostSession, MinibotProfile, SessionSync } from '@minicode/protocol';
-import { StyleSheet, VirtualizedList } from 'react-native';
+import { Linking, StyleSheet, VirtualizedList } from 'react-native';
 import { createLiveRuntime } from '../app/source';
 import { LiveApp } from './LiveApp';
 import { liveNavigation } from './tapRouting';
@@ -67,8 +67,9 @@ async function mount() {
   const revisions = new Map<string, { revision: number; text: string }>();
   return {
     view, runtime,
-    async open(sessionId: string, pairs: number, streaming = 'Streaming', seenAt?: number) {
+    async open(sessionId: string, pairs: number, streaming = 'Streaming', seenAt?: number, sent?: string) {
       const value = conversation(sessionId, pairs, streaming, seenAt);
+      if (sent && value.session.blocks?.[0]?.role === 'user') value.session.blocks[0].text = sent;
       revisions.set(sessionId, { revision: 1, text: streaming });
       for (let flush = 0; flush < 5 && !feeds.has(sessionId); flush++) await act(async () => { jest.advanceTimersByTime(0); await Promise.resolve(); });
       await act(async () => feeds.get(sessionId)!({ kind: 'snapshot', value }, '1'));
@@ -102,6 +103,28 @@ function scene(view: Awaited<ReturnType<typeof mount>>['view'], name: 'Home' | '
   return name === 'Home' ? home[0]! : screens.find(node => node !== home[0])!;
 }
 const cellIds = (view: Awaited<ReturnType<typeof mount>>['view']) => view.queryAllByTestId(/^turn-cell-/).map(cell => String(cell.props.testID).slice('turn-cell-'.length));
+
+test('the home feed opens sent and reply links with website marks and a globe fallback', async () => {
+  jest.useFakeTimers();
+  const f = await mount();
+  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  const sent = 'https://x.com/synthetic', reply = 'https://twitter.com/synthetic', fallback = 'https://example.invalid/path';
+  try {
+    await f.open('home', 1, `[Thread on X](${reply}) and [Unknown site](${fallback}).`, undefined, `See ${sent}.`);
+    await placeAtEnd(f.view);
+    expect(f.view.getAllByTestId('website-mark-x', { includeHiddenElements: true })).toHaveLength(2);
+    expect(f.view.getByTestId('website-mark-globe', { includeHiddenElements: true })).toBeOnTheScreen();
+    const links = f.view.getAllByRole('link');
+    expect(links).toHaveLength(3);
+    for (const link of links) await fireEvent.press(link);
+    expect(open.mock.calls).toEqual([[sent], [reply], [fallback]]);
+  } finally {
+    open.mockRestore();
+    await f.view.unmount();
+    f.runtime.dispose();
+    jest.useRealTimers();
+  }
+});
 
 test('a streamed reply renders only its own row and cell on screen; under Settings or a side chat Home renders none, then shows the newest reply in one row render on return (defect: Fabric native-stack leaves the screen under the top one unfrozen, so Home rendered every delta under Settings)', async () => {
   jest.useFakeTimers();

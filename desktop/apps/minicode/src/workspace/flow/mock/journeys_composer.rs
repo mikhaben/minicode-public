@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use minicode_ui::draft_files::DraftFile;
 use minicode_ui::field::{Direction, Selection};
 
@@ -128,8 +130,19 @@ fn new_session_draft_stays_apart(cx: &mut TestAppContext, existing: &str) {
     let files = tempfile::tempdir().expect("a file folder");
     let path = files.path().join("kept-new.txt");
     std::fs::write(&path, "k").expect("the attachment");
-    let file = DraftFile::from_path(&path).expect("a draft file");
-    draft.update(flow.cx, |composer, cx| composer.add(vec![file], cx));
+    minicode_launch::testing::render_frame(flow.cx);
+    let bounds = flow.cx.debug_bounds("new-session").expect("the new chat");
+    let position = gpui::point(bounds.left() + gpui::px(30.), bounds.top() + gpui::px(50.));
+    flow.cx.simulate_event(gpui::FileDropEvent::Entered {
+        position,
+        paths: gpui::ExternalPaths(vec![path].into()),
+    });
+    minicode_launch::testing::render_frame(flow.cx);
+    assert_eq!(flow.cx.debug_bounds("drop-light"), Some(bounds));
+    flow.cx
+        .simulate_event(gpui::FileDropEvent::Submit { position });
+    flow.cx.executor().advance_clock(Duration::from_millis(340));
+    minicode_launch::testing::render_frame(flow.cx);
     flow.cx
         .update(|window, cx| window.focus(&gpui::Focusable::focus_handle(draft.read(cx), cx), cx));
     for _ in 0..raw.len() - 7 {
@@ -450,26 +463,67 @@ fn up_in_an_empty_composer_recalls_the_last_turn_for_editing(cx: &mut TestAppCon
 }
 
 #[gpui::test]
-fn a_file_dropped_on_the_conversation_above_the_composer_is_attached(cx: &mut TestAppContext) {
+fn native_file_drop_stays_in_the_conversation_beside_a_split_terminal(cx: &mut TestAppContext) {
+    use minicode_app_client::rules::workspace_tabs::DockSide;
+
     let Some((mut flow, _server, _runtime)) = demo_flow(cx, "demo") else {
         return;
     };
     flow.open(SAVED);
+    flow.workspace.update_in(flow.cx, |workspace, window, cx| {
+        workspace.open_terminal(None, window, cx);
+        workspace.terminals().update(cx, |terminals, cx| {
+            terminals.set_side(DockSide::Right, window, cx)
+        });
+    });
+    flow.until("the right terminal dock shows", |workspace, cx| {
+        (workspace.terminals().read(cx).shown()?.0 == DockSide::Right).then_some(())
+    });
+    minicode_launch::testing::render_frame(flow.cx);
     let composer = composer_of_open(&mut flow);
-    let dock = flow
+    let feed = flow
         .cx
-        .debug_bounds("session-dock")
-        .expect("the composer dock");
-    assert!(dock.top() > gpui::px(120.), "{dock:?}");
-    let over = gpui::point(dock.center().x, dock.top() - gpui::px(60.));
+        .debug_bounds("session-feed")
+        .expect("the conversation feed");
+    let terminal = flow
+        .cx
+        .debug_bounds("terminal-dock")
+        .expect("the right terminal");
+    let rail = flow
+        .cx
+        .debug_bounds("rail-session-list")
+        .expect("the session sidebar");
+    assert!(rail.right() <= feed.left() && feed.right() <= terminal.left());
+    let over = gpui::point(feed.right() - gpui::px(2.), feed.top() + gpui::px(2.));
     let dir = tempfile::tempdir().expect("a temporary folder");
     let file = dir.path().join("notes.txt");
     std::fs::write(&file, "synthetic").expect("a synthetic file");
-    flow.cx.simulate_event(gpui::FileDropEvent::Entered {
-        position: over,
-        paths: gpui::ExternalPaths(vec![file].into()),
-    });
-    flow.cx.run_until_parked();
+
+    let enter_feed = |cx: &mut gpui::VisualTestContext| {
+        cx.simulate_event(gpui::FileDropEvent::Entered {
+            position: over,
+            paths: gpui::ExternalPaths(vec![file.clone()].into()),
+        });
+        minicode_launch::testing::render_frame(cx);
+        let overlay = cx.debug_bounds("drop-light").expect("conversation overlay");
+        assert_eq!(overlay.origin, feed.origin);
+        assert_eq!(overlay.size.width, feed.size.width);
+        assert!(overlay.bottom() > feed.bottom());
+    };
+    for outside in [rail.center(), terminal.center()] {
+        enter_feed(flow.cx);
+        flow.cx
+            .simulate_event(gpui::FileDropEvent::Pending { position: outside });
+        flow.cx.executor().advance_clock(Duration::from_millis(500));
+        minicode_launch::testing::render_frame(flow.cx);
+        assert!(flow.cx.debug_bounds("drop-light").is_none());
+        flow.cx
+            .simulate_event(gpui::FileDropEvent::Submit { position: outside });
+        minicode_launch::testing::render_frame(flow.cx);
+        assert!(composer.read_with(flow.cx, |composer, _| composer.files().is_empty()));
+    }
+
+    enter_feed(flow.cx);
     flow.cx
         .simulate_event(gpui::FileDropEvent::Submit { position: over });
     flow.cx.run_until_parked();

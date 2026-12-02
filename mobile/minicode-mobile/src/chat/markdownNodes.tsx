@@ -10,7 +10,7 @@ import { Icon } from '../ui/Icon';
 import { useCopy } from './copy';
 import { FileIcon } from './FileIcon';
 import { GeneratedImage } from './GeneratedImage';
-import { BLOCK_SPACE, codeScroll, markdownBlocks, segmentHighlight, SYSTEM_FONT, type HighlightKind, type MarkdownAround, type MarkdownCodeBlockProps, type MarkdownCodeLook, type MarkdownKit, type MarkdownPill, type MarkdownSegment } from '@minicode/ui-native';
+import { BLOCK_SPACE, codeScroll, markdownBlocks, segmentHighlight, SYSTEM_FONT, useFeedLinkAppearance, type HighlightKind, type MarkdownAround, type MarkdownCodeBlockProps, type MarkdownCodeLook, type MarkdownKit, type MarkdownPill, type MarkdownSegment } from '@minicode/ui-native';
 import { UITextView } from '@bsky.app/react-native-uitextview';
 import { SelectableMessage } from './MessageText';
 
@@ -80,6 +80,7 @@ export function MarkdownBody({ segment, gap, room, scale, bleed, quiet }: BodyPr
   const selectable = useContext(SelectableMessage);
   const noteImages = useContext(NoteImagesContext);
   const files = useFileOpen();
+  const feedLinks = useFeedLinkAppearance();
   const kit: MarkdownKit = {
     styles, pills, monoAdvance: MONO_ADVANCE,
     list: { indent: LIST_INDENT, line: lineHeight.markdown, dot: DOT, dotCenter: DOT_CENTER, box: BOX },
@@ -90,6 +91,8 @@ export function MarkdownBody({ segment, gap, room, scale, bleed, quiet }: BodyPr
     check: <Icon name="tick" size={12} color={theme.text} strokeWidth={2.25} />,
     fileIcon: (name, size) => <FileIcon name={name} size={size} />,
     onFile: files?.openReference,
+    feedLinkCwd: feedLinks?.cwd,
+    feedLinkInk: feedLinks?.colors.ink,
     CodeBlock,
     image: noteImages === undefined ? undefined : ({ src, alt }) => {
       const blobId = noteImageBlobId(src);

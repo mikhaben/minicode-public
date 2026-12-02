@@ -207,6 +207,109 @@ fn selector(name: String) -> &'static str {
     Box::leak(name.into_boxed_str())
 }
 
+#[gpui::test]
+fn drop_light_routes_each_file_only_to_the_targeted_side_chat(cx: &mut TestAppContext) {
+    let Some((cx, _kept)) = staged_window("minibot-home", cx) else {
+        return;
+    };
+    let app = app(cx);
+    wait_until(cx, "a side chat is listed", |cx| {
+        app.read_with(cx, |app, cx| {
+            !app.side_data
+                .read(cx)
+                .side_chats(app.live.read(cx).home_id())
+                .is_empty()
+        })
+    });
+    let id = app.read_with(cx, |app, cx| {
+        app.side_data
+            .read(cx)
+            .side_chats(app.live.read(cx).home_id())[0]
+            .id
+            .clone()
+    });
+    app.update_in(cx, |app, window, cx| {
+        app.preferences.side_chats = minibot_native::settings::appearance::SideChats::Columns;
+        app.open_session(id.clone(), window, cx);
+    });
+    wait_until(cx, "the side chat is loaded", |cx| {
+        app.read_with(cx, |app, cx| {
+            app.chats
+                .get(&id)
+                .is_some_and(|chat| chat.live.read(cx).home.is_some())
+        })
+    });
+    settled(cx);
+    let side = cx
+        .debug_bounds(selector(format!("session:{id}-column")))
+        .expect("side chat");
+    let dir = tempfile::tempdir().expect("synthetic files");
+    let files = ["check-side.txt", "check-also.txt"].map(|name| {
+        let file = dir.path().join(name);
+        std::fs::write(&file, "synthetic").expect("write fixture");
+        file
+    });
+    let header = gpui::point(side.center().x, side.top() + gpui::px(10.));
+    cx.simulate_event(gpui::FileDropEvent::Entered {
+        position: header,
+        paths: gpui::ExternalPaths(files.into_iter().collect()),
+    });
+    settled(cx);
+    assert!(cx.debug_bounds("drop-light").is_none());
+    let corner = gpui::point(side.right() - gpui::px(8.), side.bottom() - gpui::px(12.));
+    cx.simulate_event(gpui::FileDropEvent::Pending { position: corner });
+    settled(cx);
+    let overlay = cx.debug_bounds("drop-light").expect("side chat overlay");
+    assert_eq!(overlay.left(), side.left());
+    assert_eq!(overlay.right(), side.right());
+    assert_eq!(overlay.bottom(), side.bottom());
+    cx.simulate_event(gpui::FileDropEvent::Submit { position: corner });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(340));
+    settled(cx);
+    assert!(cx.debug_bounds("drop-light").is_none());
+    for name in ["draft-file-check-side.txt", "draft-file-check-also.txt"] {
+        assert!(side.contains(&cx.debug_bounds(name).expect(name).center()));
+    }
+
+    let home_file = dir.path().join("check-home.txt");
+    std::fs::write(&home_file, "synthetic").expect("write fixture");
+    let home = gpui::point(side.left() - gpui::px(32.), side.center().y);
+    cx.simulate_event(gpui::FileDropEvent::Entered {
+        position: corner,
+        paths: gpui::ExternalPaths([home_file].into_iter().collect()),
+    });
+    settled(cx);
+    assert_eq!(
+        cx.debug_bounds("drop-light")
+            .expect("side chat glow")
+            .left(),
+        side.left(),
+    );
+    cx.simulate_event(gpui::FileDropEvent::Submit { position: home });
+    cx.simulate_event(gpui::FileDropEvent::Submit { position: home });
+    settled(cx);
+    app.read_with(cx, |app, cx| {
+        let drafts = &app.drafts.read(cx).drafts;
+        let names = |live: &crate::live::Live| {
+            let key = crate::drafts::DraftKey {
+                environment: live.environment().expect("draft environment").to_owned(),
+                session: live.home_id().expect("draft session").to_owned(),
+            };
+            drafts
+                .files(&key)
+                .iter()
+                .map(|file| file.name.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(app.live.read(cx)), ["check-home.txt"]);
+        assert_eq!(
+            names(app.chats[&id].live.read(cx)),
+            ["check-side.txt", "check-also.txt"]
+        );
+    });
+}
+
 pub(super) fn wait_until(
     cx: &mut VisualTestContext,
     what: &str,

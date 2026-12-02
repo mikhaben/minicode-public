@@ -752,6 +752,16 @@ pub enum FileDropEvent {
         /// The position of the mouse relative to the window.
         position: Point<Pixels>,
     },
+    #[doc = "Reserve the release location while the platform reads the file payload."]
+    DeferSubmit {
+        #[doc = "The window-relative release location."]
+        position: Point<Pixels>,
+    },
+    #[doc = "Deliver the files for a release previously reserved by the platform."]
+    ResolveSubmit {
+        #[doc = "The completed file payload."]
+        paths: ExternalPaths,
+    },
     /// The user has stopped dragging the files over the window.
     Exited,
     /// The platform-owned drag session has ended.
@@ -856,6 +866,11 @@ impl PlatformInput {
             }
             PlatformInput::FileDrop(FileDropEvent::Submit { position }) => {
                 PlatformInput::FileDrop(FileDropEvent::Submit {
+                    position: at(position),
+                })
+            }
+            PlatformInput::FileDrop(FileDropEvent::DeferSubmit { position }) => {
+                PlatformInput::FileDrop(FileDropEvent::DeferSubmit {
                     position: at(position),
                 })
             }

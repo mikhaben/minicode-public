@@ -71,10 +71,38 @@ pub fn asked(
     t: &MiniTokens,
     asked: &Asked,
     bot: Option<&minicode_connection::minicode_protocol::minibot::MinibotProfile>,
-    selection: Option<(&minicode_ui::text_selection::Selection, SharedString)>,
+    body: AnyElement,
 ) -> AnyElement {
     let face = face(t, asked.face, bot, ASKED_FACE);
-    asked_body(t, asked, face, selection)
+    div()
+        .w_full()
+        .min_w_0()
+        .px(px(ASKED_PAD_X))
+        .py(px(ASKED_PAD_Y))
+        .rounded(t.r)
+        .rounded_bl(t.r_tail)
+        .bg(t.surface)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(ASKED_FROM_GAP))
+                .h(px(24.))
+                .text_color(t.ink3)
+                .text_step(ASKED_FROM_TEXT)
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(face)
+                .child(format!("{} asked", asked.name)),
+        )
+        .child(
+            div()
+                .mt(px(COLUMN_GAP))
+                .text_color(t.ink)
+                .text_step(ASKED_TEXT)
+                .line_height(relative(ASKED_LINE))
+                .child(body),
+        )
+        .into_any_element()
 }
 
 pub fn face(
@@ -103,48 +131,6 @@ pub fn face(
         )
         .into_any_element(),
     }
-}
-
-fn asked_body(
-    t: &MiniTokens,
-    asked: &Asked,
-    face: AnyElement,
-    selection: Option<(&minicode_ui::text_selection::Selection, SharedString)>,
-) -> AnyElement {
-    div()
-        .w_full()
-        .min_w_0()
-        .px(px(ASKED_PAD_X))
-        .py(px(ASKED_PAD_Y))
-        .rounded(t.r)
-        .rounded_bl(t.r_tail)
-        .bg(t.surface)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(ASKED_FROM_GAP))
-                .h(px(24.))
-                .text_color(t.ink3)
-                .text_step(ASKED_FROM_TEXT)
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(face)
-                .child(format!("{} asked", asked.name)),
-        )
-        .child(
-            div()
-                .mt(px(COLUMN_GAP))
-                .text_color(t.ink)
-                .text_step(ASKED_TEXT)
-                .line_height(relative(ASKED_LINE))
-                .child(minicode_ui::text_selection::selectable_text(
-                    selection.as_ref().map(|(selection, _)| *selection),
-                    selection.map_or("asked".into(), |(_, scope)| scope),
-                    asked.text.clone().into(),
-                    gpui::StyledText::new(asked.text.clone()),
-                )),
-        )
-        .into_any_element()
 }
 
 fn note(t: &MiniTokens, text: &str) -> impl IntoElement {
@@ -270,7 +256,7 @@ pub fn queued_automation(
                 text: automation.body.clone(),
             },
             None,
-            None,
+            gpui::StyledText::new(automation.body.clone()).into_any_element(),
         ))
         .children(automation.note.as_deref().map(|text| note(t, text)))
         .children(discard.map(|action| button(t, action, live)))

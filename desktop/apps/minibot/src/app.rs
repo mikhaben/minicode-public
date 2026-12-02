@@ -1,6 +1,8 @@
 mod actions;
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) mod animation_perf_tests;
+#[cfg(all(test, target_os = "macos"))]
+mod drop_light_tests;
 mod header;
 mod view;
 
@@ -179,6 +181,20 @@ pub fn apply_theme(mode: MiniMode, cx: &mut App) {
         selection: tokens.accent.opacity(FIELD_SELECTION_OPACITY),
         caret: tokens.ink,
     });
+    let mut menu = minicode_theme::derive_theme(&minicode_theme::DEFAULT_APPEARANCE);
+    menu.bg = tokens.bg;
+    menu.surface_modal = tokens.raised;
+    menu.surface_raise = tokens.raised;
+    menu.stroke_control = tokens.line;
+    menu.stroke_separator = tokens.line2;
+    menu.text = tokens.ink;
+    menu.text_secondary = tokens.ink2;
+    menu.text_tertiary = tokens.ink3;
+    menu.text_faint = tokens.ink3;
+    menu.fill_hover = tokens.surface;
+    menu.accent = tokens.accent;
+    menu.thumb = tokens.line2;
+    cx.set_global(menu);
     cx.set_global(tokens);
 }
 

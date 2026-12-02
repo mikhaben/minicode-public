@@ -1,6 +1,7 @@
 import { Linking, Text, View, StyleSheet, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import { codeScroll, markdownBlocks, type MarkdownAlertProps, type MarkdownCodeBlockProps, type MarkdownKit, type MarkdownPill, type MarkdownStyles } from './blocks';
+import { FeedLinksProvider } from './feedLinks';
 import { splitReply } from './segments';
 import { SYSTEM_FONT } from './tableWidths';
 
@@ -151,4 +152,19 @@ test('an injected text view keeps the app\'s own VoiceOver action beside each li
   expect(own).toHaveBeenCalledTimes(1);
   expect(open).toHaveBeenCalledWith('https://example.com/docs');
   open.mockRestore();
+});
+
+test('an authored feed file link resolves against the checkout and never opens a browser', async () => {
+  const onFile = jest.fn(), browser = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  const [segment] = splitReply('Open [source file](src/report.md#L4).', false);
+  try {
+    await render(<FeedLinksProvider active={false} call={jest.fn()} env="remote" cwd="/synthetic" fileCwd="/synthetic/checkout"
+      colors={{ ink: '#000000', surface: '#ffffff', open: '#107444', merged: '#5e3587', closed: '#991b1b', draft: '#686868', running: '#373737' }}>
+      {markdownBlocks(segment, { ...kit, onFile, feedLinkCwd: '/synthetic/checkout', feedLinkInk: '#000000' }, { gap: 0, room: ROOM, scale: 1, bleed: 16 })}
+    </FeedLinksProvider>);
+    expect(screen.getByTestId('website-mark-file', { includeHiddenElements: true })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('link', { name: 'source file' }));
+    expect(onFile).toHaveBeenCalledWith('/synthetic/checkout/src/report.md');
+    expect(browser).not.toHaveBeenCalled();
+  } finally { browser.mockRestore(); }
 });

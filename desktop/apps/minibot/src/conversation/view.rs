@@ -68,6 +68,21 @@ impl Conversation {
                 cx,
             );
         }
+        let sent = match self.items.get(index) {
+            Some(Item::Block(block, _)) => match block.as_ref() {
+                Block::User(user) => Some(
+                    minicode_app_client::rules::automation_mentions::readable_text(&user.text)
+                        .trim()
+                        .to_owned(),
+                ),
+                _ => None,
+            },
+            Some(Item::Asked { asked, .. }) => Some(asked.text.clone()),
+            _ => None,
+        };
+        if let Some(text) = &sent {
+            self.load_link_metadata(text, cx);
+        }
         let t = minibot_tokens(cx);
         let content = match self.items.get(index) {
             Some(Item::Top) => {
@@ -149,7 +164,13 @@ impl Conversation {
             },
             Some(Item::Request(_)) => return div().into_any_element(),
             Some(Item::Reply { id, .. }) => match self.documents.get(id) {
-                Some(document) => bot_message(id, document, self.markdown.clone(), &self.selection),
+                Some(document) => bot_message(
+                    id,
+                    document,
+                    self.markdown.clone(),
+                    &self.selection,
+                    self.links.references(),
+                ),
                 None => return div().into_any_element(),
             },
             Some(Item::Receipts(group)) => receipts::receipts(
@@ -161,12 +182,19 @@ impl Conversation {
                 &self.toggle,
                 self.subagents.as_deref(),
                 &self.selection,
+                self.links.references(),
             ),
             Some(Item::Asked { id, asked }) => queue::asked(
                 t,
                 asked,
                 self.live.read(cx).profile.as_ref(),
-                Some((&self.selection, format!("asked-{id}").into())),
+                links::sent_text(
+                    &asked.text,
+                    (&self.selection, format!("asked-{id}").into()),
+                    self.markdown.clone(),
+                    &self.links,
+                    None,
+                ),
             ),
             Some(Item::Queued {
                 copy,
@@ -196,6 +224,7 @@ impl Conversation {
                     &self.toggle,
                     self.subagents.as_deref(),
                     &self.selection,
+                    self.links.references(),
                 ),
                 discard.as_ref(),
                 t,
@@ -211,14 +240,20 @@ impl Conversation {
                 _ => return div().into_any_element(),
             },
             Some(Item::Block(block, files)) => match block.as_ref() {
-                Block::User(user) => user_message(
+                Block::User(_) => user_message(
                     t,
-                    minicode_app_client::rules::automation_mentions::readable_text(&user.text)
-                        .trim(),
+                    sent.as_deref().filter(|text| !text.is_empty()).map(|text| {
+                        links::sent_text(
+                            text,
+                            (&self.selection, format!("message-{}", block.id()).into()),
+                            self.markdown.clone(),
+                            &self.links,
+                            Some(t.user_ink),
+                        )
+                    }),
                     files,
                     &self.open_photo,
                     cx,
-                    (&self.selection, format!("message-{}", block.id()).into()),
                 ),
                 _ => return div().into_any_element(),
             },

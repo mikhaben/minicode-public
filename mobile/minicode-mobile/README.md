@@ -8,7 +8,7 @@ The iOS client connects to every paired machine at once. Installed builds have n
 
 Uncertain commands are explicitly retried with their original ID and parameters. Disconnect revokes when possible, removes the credential and keeps the machine entry/drafts; pairing a reset machine warns before replacing an entry containing drafts or unsent commands.
 
-There is no Android or web target, terminal/editor, file mentions or live tool-output view. The phone does not keep a daemon running in the background. Camera permission covers QR pairing and attachments; it never requests a microphone. Markdown links and remote image URLs do not perform network actions.
+There is no Android or web target, terminal/editor, file mentions or live tool-output view. The phone does not keep a daemon running in the background. Camera permission covers QR pairing and attachments; it never requests a microphone. Chat links open on tap; preview titles and work-item status come from the conversation's machine. The phone does not fetch remote Markdown images.
 
 Home Screen widgets depend on [the snapshot writer/background task](src/widgets/background.ts), the App Group and notification extension. A locked cold launch cannot read machine credentials and writes nothing; a force-quit app receives neither background wake path. No Lock Screen widgets or Live Activities are provided. Simulator pushes do not prove notification-service-extension or background delivery.
 

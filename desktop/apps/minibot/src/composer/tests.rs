@@ -280,7 +280,7 @@ impl Render for Dropping {
             .relative()
             .size_full()
             .child(self.0.clone())
-            .child(drop_target(&self.0, minibot_tokens(cx)))
+            .child(drop_target(&self.0, px(0.), cx))
     }
 }
 

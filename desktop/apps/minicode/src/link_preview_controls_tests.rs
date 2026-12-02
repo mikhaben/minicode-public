@@ -71,7 +71,7 @@ impl Render for Host {
                         ..Default::default()
                     }),
                 )]),
-                theme: *minicode_ui::theme(cx),
+                look: LinkTextLook::Minicode(std::rc::Rc::new(*minicode_ui::theme(cx))),
                 open: std::rc::Rc::new(|url, _, cx| cx.open_url(url)),
                 marks: None,
                 highlights: Default::default(),
@@ -284,7 +284,7 @@ fn activating_a_github_user_link_closes_its_preview_before_opening_the_url(
     cx.update(|window, cx| window.focus_next(cx));
     minicode_launch::testing::render_frame(cx);
     assert!(
-        cx.update(|window, cx| preview.read(cx).focus.is_focused(window)),
+        cx.update(|window, cx| preview.read(cx).test_focus(window)),
         "the chip has keyboard focus"
     );
     let has_preview = |cx: &mut gpui::VisualTestContext| {
@@ -338,7 +338,7 @@ fn blurring_a_github_user_link_hides_its_preview_even_when_the_pointer_stays_ove
         .advance_clock(std::time::Duration::from_millis(220));
     cx.run_until_parked();
     assert!(
-        preview.read_with(cx, |preview, _| preview.hovered),
+        preview.read_with(cx, |preview, _| preview.test_hovered()),
         "the hover delay completed"
     );
     cx.update(|window, cx| window.blur(cx));
@@ -378,13 +378,13 @@ impl Render for ChipHost {
                         id: "synthetic-chip-message".into(),
                         message: parse_user_message_link(self.message).expect("link"),
                         metadata: std::collections::HashMap::from([(
-                            self.preview.read(cx).linked.url.clone(),
+                            self.preview.read(cx).test_url().to_owned(),
                             Some(LinkMeta {
                                 github: Some(self.preview.clone()),
                                 ..Default::default()
                             }),
                         )]),
-                        theme: *minicode_ui::theme(cx),
+                        look: LinkTextLook::Minicode(std::rc::Rc::new(*minicode_ui::theme(cx))),
                         open: std::rc::Rc::new(|url, _, cx| cx.open_url(url)),
                         marks: None,
                         highlights: Default::default(),
