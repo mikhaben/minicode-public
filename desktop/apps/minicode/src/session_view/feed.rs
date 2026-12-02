@@ -63,7 +63,6 @@ impl SessionView {
         &self,
         theme: &Theme,
         pending: Vec<gpui::AnyElement>,
-        fade: crate::composer::tide::Fade,
     ) -> gpui::Stateful<gpui::Div> {
         div()
             .id("empty-session")
@@ -76,7 +75,7 @@ impl SessionView {
                 empty_column()
                     .child(empty_heading(theme, self.empty_project.picker.clone()))
                     .children(pending)
-                    .child(fade.apply(div().w_full()).child(self.composer.clone())),
+                    .child(div().w_full().child(self.composer.clone())),
             )
     }
 
@@ -115,7 +114,7 @@ impl SessionView {
         look: &Rc<MarkdownLook>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    ) -> (gpui::AnyElement, Vec<gpui::AnyElement>) {
         let (pill, jump) = self.render_reading_controls(theme, window, cx);
         let floating = self.floating_pad;
         let overview = self.render_overview_button(theme, cx);
@@ -167,13 +166,14 @@ impl SessionView {
                 Rc<HashMap<String, Ticked<WorkStatus>>>,
             )>,
         );
-        div()
+        let body = div()
             .debug_selector(|| FEED.to_owned())
             .relative()
             .on_key_down(cx.listener(Self::scroll_key))
             .flex()
             .flex_1()
             .min_h_0()
+            .child(self.feed_slot.probe())
             .child(
                 list(
                     self.transcript.feed().state().clone(),
@@ -256,18 +256,6 @@ impl SessionView {
                 .pb(floating),
             )
             .child(self.transcript.feed().scrollbar())
-            .child(
-                div()
-                    .debug_selector(|| "transcript-top-controls".to_owned())
-                    .absolute()
-                    .top(px(CONTROLS_TOP))
-                    .right(px(CONTROLS_RIGHT))
-                    .flex()
-                    .items_center()
-                    .gap(px(CONTROLS_GAP))
-                    .children(pill.map(minicode_ui::orb::occluding))
-                    .child(minicode_ui::orb::occluding(overview)),
-            )
             .children(jump.map(|jump| {
                 div()
                     .absolute()
@@ -277,13 +265,30 @@ impl SessionView {
                     .flex()
                     .justify_center()
                     .child(minicode_ui::orb::occluding(jump))
-            }))
-            .children(bar.map(|bar| {
-                div()
-                    .absolute()
-                    .top(px(CONTROLS_TOP))
-                    .right(px(CONTROLS_RIGHT))
-                    .child(minicode_ui::orb::occluding(bar))
-            }))
+            }));
+        let controls = div()
+            .debug_selector(|| "transcript-top-controls".to_owned())
+            .absolute()
+            .top(px(CONTROLS_TOP))
+            .right(px(CONTROLS_RIGHT))
+            .flex()
+            .items_center()
+            .gap(px(CONTROLS_GAP))
+            .children(pill.map(minicode_ui::orb::occluding))
+            .child(minicode_ui::orb::occluding(overview));
+        let bar = bar.map(|bar| {
+            div()
+                .absolute()
+                .top(px(CONTROLS_TOP))
+                .right(px(CONTROLS_RIGHT))
+                .child(minicode_ui::orb::occluding(bar))
+                .into_any_element()
+        });
+        (
+            body.into_any_element(),
+            std::iter::once(controls.into_any_element())
+                .chain(bar)
+                .collect(),
+        )
     }
 }

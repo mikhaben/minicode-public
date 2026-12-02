@@ -1,11 +1,24 @@
 use super::*;
+use std::rc::Rc;
+
+use crate::text_selection::{Selection, selectable_text};
+
+#[derive(Clone)]
+pub enum LinkTextLook {
+    Minicode(Rc<Theme>),
+    MiniBot {
+        look: Rc<MarkdownLook>,
+        selection: Selection,
+        references: Rc<ReplyLinks>,
+    },
+}
 
 #[derive(IntoElement)]
 pub struct LinkedText {
     pub id: SharedString,
     pub message: UserMessageLink,
     pub metadata: std::collections::HashMap<String, Option<LinkMeta>>,
-    pub theme: Theme,
+    pub look: LinkTextLook,
     pub open: OpenLink,
     pub marks: Option<FindMarks>,
     pub highlights: [Vec<(std::ops::Range<usize>, gpui::HighlightStyle)>; 2],
@@ -13,6 +26,9 @@ pub struct LinkedText {
 
 impl RenderOnce for LinkedText {
     fn render(mut self, window: &mut Window, _: &mut App) -> impl IntoElement {
+        if matches!(self.look, LinkTextLook::MiniBot { .. }) {
+            return linked_text(self, window);
+        }
         let source = format!(
             "{}{}{}",
             self.message.before, self.message.link.url, self.message.after
@@ -127,7 +143,7 @@ fn linked_piece(
         id: format!("{}-tail-{}", parent.id, piece.start).into(),
         message,
         metadata: parent.metadata.clone(),
-        theme: parent.theme,
+        look: parent.look.clone(),
         open: parent.open.clone(),
         marks: parent.marks.clone(),
         highlights,
@@ -156,11 +172,26 @@ fn linked_text(linked: LinkedText, window: &Window) -> AnyElement {
         id,
         message,
         metadata,
-        theme,
+        look,
         open,
         marks,
         highlights: [before, after],
     } = linked;
+    let (look, selection, references) = match look {
+        LinkTextLook::Minicode(theme) => (
+            Rc::new(MarkdownLook::minicode(
+                &theme,
+                window.text_style().font().family,
+            )),
+            None,
+            None,
+        ),
+        LinkTextLook::MiniBot {
+            look,
+            selection,
+            references,
+        } => (look, Some(selection), Some(references)),
+    };
     let original = format!("{}{}{}", message.before, message.link.url, message.after);
     let after_at = message.before.len() + message.link.url.len();
     let highlights: Vec<_> = before
@@ -187,10 +218,27 @@ fn linked_text(linked: LinkedText, window: &Window) -> AnyElement {
             &mut tokens,
         );
         let meta = metadata.get(&link.url).and_then(Option::as_ref);
-        let title = meta
-            .and_then(|meta| meta.title.as_deref())
-            .map(str::trim)
-            .filter(|title| !title.is_empty())
+        let item = references
+            .as_ref()
+            .and_then(|_| minicode_display::github::parse_github_work_item_url(&link.url));
+        let item_label = item.as_ref().map(|item| {
+            format!(
+                "{} #{}",
+                if item.kind == WorkItemKind::Pr {
+                    "PR"
+                } else {
+                    "Issue"
+                },
+                item.number
+            )
+        });
+        let title = item_label
+            .as_deref()
+            .or_else(|| {
+                meta.and_then(|meta| meta.title.as_deref())
+                    .map(str::trim)
+                    .filter(|title| !title.is_empty())
+            })
             .unwrap_or(&link.host);
         let at = content.len();
         content.push_str(title);
@@ -198,8 +246,13 @@ fn linked_text(linked: LinkedText, window: &Window) -> AnyElement {
         tokens.push((
             shown.clone(),
             gpui::HighlightStyle {
-                color: Some(theme.link),
+                color: Some(look.link),
                 font_weight: Some(FontWeight::MEDIUM),
+                underline: look.link_underline.then_some(gpui::UnderlineStyle {
+                    thickness: px(1.),
+                    color: Some(look.link),
+                    wavy: false,
+                }),
                 ..Default::default()
             },
         ));
@@ -213,11 +266,13 @@ fn linked_text(linked: LinkedText, window: &Window) -> AnyElement {
             width: px(LINK_MARGIN),
             opens: false,
         });
-        icons.push((
-            at,
-            minicode_ui::website_icons::for_host(&link.host),
-            meta.and_then(|meta| meta.favicon.clone()),
-        ));
+        if item.is_none() {
+            icons.push((
+                at,
+                crate::website_icons::for_host(&link.host),
+                meta.and_then(|meta| meta.favicon.clone()),
+            ));
+        }
         spans.push(TextLinkSpan {
             range: shown,
             label: format!("Open {title}"),
@@ -246,9 +301,8 @@ fn linked_text(linked: LinkedText, window: &Window) -> AnyElement {
                 },
             )
         });
-    let base = window.text_style().font();
     let mut text_style = window.text_style();
-    text_style.color = theme.text;
+    text_style.color = look.ink;
     let content = SharedString::from(content);
     let display = content.clone();
     let styled = StyledText::new(content)
@@ -258,12 +312,18 @@ fn linked_text(linked: LinkedText, window: &Window) -> AnyElement {
     let link_layout = layout.clone();
     let globe = SharedString::from(Glyph::Huge(HugeIcon::Globe).path());
     let selector = format!("{id}-link");
-    let look = MarkdownLook::minicode(&theme, base.family.clone());
+    let ink = look.ink;
+    let link_ink = look.link;
     let row = div()
         .relative()
         .min_w_0()
         .debug_selector(move || selector.clone())
-        .child(styled)
+        .child(selectable_text(
+            selection.as_ref(),
+            id.clone(),
+            display.clone(),
+            styled,
+        ))
         .child(
             canvas(
                 |_, _, _| (),
@@ -283,7 +343,7 @@ fn linked_text(linked: LinkedText, window: &Window) -> AnyElement {
                                 (*mark).into(),
                                 None,
                                 Default::default(),
-                                theme.text,
+                                ink,
                                 cx,
                             )
                         } else if let Some(image) = favicon {
@@ -301,7 +361,7 @@ fn linked_text(linked: LinkedText, window: &Window) -> AnyElement {
                                 globe.clone(),
                                 None,
                                 Default::default(),
-                                theme.link,
+                                link_ink,
                                 cx,
                             )
                         };
@@ -312,12 +372,13 @@ fn linked_text(linked: LinkedText, window: &Window) -> AnyElement {
             .size_full(),
         )
         .into_any_element();
-    minicode_ui::markdown::web_text_links(
+    crate::markdown::web_text_links(
         id,
         row,
         link_layout,
         spans,
         &look,
+        references.map(|refs| -> Rc<dyn crate::markdown::LinkReferences> { refs }),
         window,
         move |url, window, cx| {
             cx.stop_propagation();
@@ -326,7 +387,7 @@ fn linked_text(linked: LinkedText, window: &Window) -> AnyElement {
     )
 }
 
-pub(super) fn link_label_origin(
+pub fn link_label_origin(
     layout: &gpui::TextLayout,
     text: &str,
     at: usize,

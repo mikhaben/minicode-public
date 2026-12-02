@@ -100,8 +100,8 @@ use minicode_ui::type_scale::{PX_11, PX_12, TextStep, TypeScaled};
 mod automation_cards;
 mod automations;
 mod checkpoint;
-mod drop_tide;
 mod feed;
+mod file_drop;
 pub use feed::{EMPTY_HEADING, empty_column, empty_heading};
 mod turn_history;
 pub use turn_history::{TURN_HISTORY, TurnHistory};
@@ -268,7 +268,7 @@ pub struct SessionView {
     composer: Entity<Composer>,
     floating_pad: gpui::Pixels,
     composer_motion: crate::composer::motion::ComposerMotion,
-    tide: crate::composer::tide::Tide,
+    drop_light: Entity<minicode_ui::drop_light::DropLight>,
     preparing_workspace: Option<Task<()>>,
     worktree_check: Option<crate::quick_composer::workspace::WorktreeCheck>,
     admission_pending: bool,
@@ -287,6 +287,7 @@ pub struct SessionView {
     requests: Vec<RequestCard>,
     agent_errors: HashMap<String, String>,
     pane_slot: AnchorSlot,
+    feed_slot: AnchorSlot,
     dock_slot: AnchorSlot,
     transcript: Transcript,
     selection: selection::TranscriptSelection,
@@ -359,7 +360,7 @@ impl SessionView {
     ) -> Self {
         composer.update(cx, |composer, cx| {
             composer.await_session(cx);
-            composer.hand_drops_to_tide();
+            composer.host_file_drops();
         });
         let vocabulary_changes = composer.read(cx).vocabulary_changes().clone();
         let vocabulary = cx.observe(&vocabulary_changes, |view: &mut Self, _, cx| {
@@ -478,9 +479,10 @@ impl SessionView {
             requests: Vec::new(),
             agent_errors: HashMap::new(),
             pane_slot: AnchorSlot::default(),
+            feed_slot: AnchorSlot::default(),
             dock_slot: AnchorSlot::default(),
             composer_motion: crate::composer::motion::ComposerMotion::default(),
-            tide: Default::default(),
+            drop_light: crate::composer::file_drop::new(cx),
             preparing_workspace: None,
             worktree_check: None,
             admission_pending: true,
@@ -849,7 +851,6 @@ impl Render for SessionView {
         let notice = self.notice(cx).map(|notice| session_notice(&theme, notice));
         let empty = self.is_empty();
         let loading = self.reading == Reading::Loading;
-        let tide = crate::composer::tide::draw(self, window, cx);
         let floating = self.floating_above_composer(!empty, cx);
         let dock = div()
             .debug_selector(|| "session-dock".to_owned())
@@ -863,36 +864,46 @@ impl Render for SessionView {
             .child(self.dock_slot.probe())
             .children(floating)
             .children(self.automation_cards(&theme, cx))
-            .child(
-                tide.dock
-                    .apply(div())
-                    .children(questions)
-                    .children(limit)
-                    .children(self.composer_or_run_dock(&theme, queue, cx)),
-            );
-        let body = if empty {
+            .children(questions)
+            .children(limit)
+            .children(self.composer_or_run_dock(&theme, queue, cx));
+        let (body, controls) = if empty {
             let overview = self.render_overview_button(&theme, cx);
-            self.render_empty(
-                &theme,
-                self.pending_backend_messages(&theme, &look, window, cx),
-                tide.dock,
+            (
+                self.render_empty(
+                    &theme,
+                    self.pending_backend_messages(&theme, &look, window, cx),
+                )
+                .into_any_element(),
+                vec![
+                    div()
+                        .absolute()
+                        .top(px(CONTROLS_TOP))
+                        .right(px(CONTROLS_RIGHT))
+                        .child(overview)
+                        .into_any_element(),
+                ],
             )
-            .child(
-                div()
-                    .absolute()
-                    .top(px(CONTROLS_TOP))
-                    .right(px(CONTROLS_RIGHT))
-                    .child(overview),
-            )
-            .into_any_element()
         } else if loading {
-            div().flex_1().min_h_0().into_any_element()
+            (div().flex_1().min_h_0().into_any_element(), Vec::new())
         } else {
             self.render_feed(&theme, &look, window, cx)
-                .into_any_element()
         };
+        let conversation = crate::composer::file_drop::zone(
+            self,
+            div().relative().flex_1().min_h_0(),
+            div()
+                .flex()
+                .flex_col()
+                .absolute()
+                .inset_0()
+                .child(body)
+                .when(!empty, |pane| pane.child(dock)),
+            cx,
+        )
+        .children(controls);
         let selection_before_press = self.selection.handle().generation();
-        let pane = crate::composer::tide::host(div(), cx)
+        let pane = div()
             .key_context("Editor")
             .track_focus(&self.pane_focus)
             .on_mouse_down(
@@ -924,7 +935,6 @@ impl Render for SessionView {
             .flex_col()
             .size_full()
             .min_w_0()
-            .child(tide.hover)
             .children(crate::settings::background::project_layer(
                 self.live
                     .value()
@@ -937,9 +947,7 @@ impl Render for SessionView {
             .child(self.pane_slot.probe())
             .children(notice)
             .children(self.render_cli_sign_in(&theme, cx))
-            .child(body)
-            .children(tide.layer)
-            .when(!empty, |pane| pane.child(dock))
+            .child(conversation)
             .children(self.render_file_menu(cx))
             .children(crate::parent_pill::parent_pill(
                 crate::parent_pill::ParentSources {

@@ -554,8 +554,6 @@ pub fn plus_menu(
         .into_any_element()
 }
 
-pub const SESSION_DROP: &str = "session-drop";
-
 pub fn drop_zone(
     theme: &Theme,
     radius: gpui::Pixels,
@@ -588,12 +586,6 @@ pub fn drop_zone(
             zone.opacity(1.).border_color(line).bg(fill)
         })
         .drag_over::<DraggedFile>(move |zone, _, _, _| zone.opacity(1.).border_color(line).bg(fill))
-        .group_drag_over::<gpui::ExternalPaths>(SESSION_DROP, move |zone| {
-            zone.opacity(1.).border_color(line).bg(fill)
-        })
-        .group_drag_over::<DraggedFile>(SESSION_DROP, move |zone| {
-            zone.opacity(1.).border_color(line).bg(fill)
-        })
         .on_drop(move |paths: &gpui::ExternalPaths, window, cx| dropped(paths, window, cx))
         .on_drop(move |file: &DraggedFile, window, cx| dropped_row(file, window, cx))
         .child(DROP_FILES)

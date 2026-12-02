@@ -229,3 +229,58 @@ fn capture_minibot_visuals_in_night_and_day() {
         }
     }
 }
+
+#[test]
+#[ignore = "off-screen MiniBot feed links; set LINK_CAPTURE_OUT"]
+fn capture_minibot_feed_links() {
+    let out = PathBuf::from(std::env::var("LINK_CAPTURE_OUT").expect("capture output"));
+    std::fs::create_dir_all(&out).expect("the proof directory");
+    let runtime = minicode_connection::runtime().expect("runtime");
+    let pull = "https://github.com/synthetic/project/pull/42";
+    for (mode, appearance, name) in [
+        (MiniMode::Night, WindowAppearance::Dark, "night"),
+        (MiniMode::Day, WindowAppearance::Light, "day"),
+    ] {
+        let mut capture = Capture::new(MiniAssets);
+        capture.app().update(|cx| {
+            crate::app::register_fonts(cx).expect("the bundled fonts");
+            crate::app::apply_theme(mode, cx);
+        });
+        let handle = runtime.handle().clone();
+        capture.open(appearance, move |_, cx| {
+            use minicode_ui::feed_links::{GithubPreview, StatusReads};
+            use minicode_ui::markdown::{LinkStatus, LinkTone};
+            let mut session = home(vec![reply("answer", &format!(
+                "Two links on one line: [OpenAI documentation](https://platform.openai.com/docs) and [the pull request]({pull}).\n\n[X](https://x.com/first), [Folder](/synthetic/src), [Unknown website](https://example.invalid/page) and [YouTube](https://youtu.be/example)."
+            ))]);
+            session["session"]["blocks"][0]["text"] = json!(format!(
+                "See https://x.com/first, https://www.reddit.com/r/rust and {pull}.\n\nTry https://example.invalid/synthetic again."
+            ));
+            let live = cx.new(|cx| crate::live::Live::new(None, &handle, cx));
+            live.update(cx, |live, _| {
+                live.home = Some(serde_json::from_value(session).expect("synthetic home"));
+            });
+            let machines = cx.new(|_| minicode_connection::machines::Machines::new(handle.clone(), crate::live::options(None)));
+            let machine = (machines, minicode_connection::machines::MachineId("synthetic".into()));
+            let preview = cx.new(|cx| {
+                let mut preview = GithubPreview::new(
+                    minicode_connection::minicode_protocol::sessions::LinkedWorkItem {
+                        url: pull.into(),
+                        kind: minicode_connection::minicode_protocol::sessions::WorkItemKind::Pr,
+                        repo: "synthetic/project".into(),
+                        number: 42,
+                    },
+                    "/synthetic".into(), machine, StatusReads::default(), cx
+                );
+                preview.test_set_status(Some(LinkStatus { tone: LinkTone::Running }));
+                preview
+            });
+            let conversation = cx.new(|cx| Conversation::new(live, None, cx));
+            conversation.read(cx).links.references().insert(pull.into(), preview);
+            Host(conversation)
+        });
+        capture.settle("feed links");
+        capture.save_png(&out.join(format!("minibot-feed-links-{name}.png")));
+        capture.save_locators(&out.join(format!("minibot-feed-links-{name}.json")));
+    }
+}

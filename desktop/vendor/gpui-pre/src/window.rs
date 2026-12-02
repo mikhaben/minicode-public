@@ -130,6 +130,7 @@ struct WindowInvalidatorInner {
     /// [`WindowInvalidator::invalidate_view_paint`]'s animation steps.
     pub layout_views: FxHashSet<EntityId>,
     pub update_count: usize,
+    layout_update_count: usize,
     #[cfg(feature = "profiler")]
     pub frame_dirty: FrameDirtyAccumulator,
     pub platform_waker: Option<Rc<dyn Fn()>>,
@@ -172,6 +173,7 @@ impl WindowInvalidator {
                 dirty_views: FxHashSet::default(),
                 layout_views: FxHashSet::default(),
                 update_count: 0,
+                layout_update_count: 0,
                 #[cfg(feature = "profiler")]
                 frame_dirty: FrameDirtyAccumulator::default(),
                 platform_waker: None,
@@ -195,6 +197,7 @@ impl WindowInvalidator {
         inner.update_count += 1;
         inner.dirty_views.insert(entity);
         if layout {
+            inner.layout_update_count += 1;
             inner.layout_views.insert(entity);
         }
         if inner.draw_phase == DrawPhase::None {
@@ -230,6 +233,7 @@ impl WindowInvalidator {
         inner.dirty = dirty;
         if dirty {
             inner.update_count += 1;
+            inner.layout_update_count += 1;
         }
         #[cfg(feature = "profiler")]
         let dirty_at = dirty.then(|| Self::record_frame_dirty(&mut inner));
@@ -272,6 +276,10 @@ impl WindowInvalidator {
 
     pub fn update_count(&self) -> usize {
         self.inner.borrow().update_count
+    }
+
+    fn layout_update_count(&self) -> usize {
+        self.inner.borrow().layout_update_count
     }
 
     #[cfg(feature = "profiler")]
@@ -1306,6 +1314,7 @@ pub struct Window {
     focus_lost_path: SmallVec<[FocusId; 8]>,
     default_prevented: bool,
     mouse_position: Point<Pixels>,
+    deferred_file_drop: Option<(Point<Pixels>, usize)>,
     mouse_hit_test: HitTest,
     modifiers: Modifiers,
     capslock: Capslock,
@@ -2213,6 +2222,7 @@ impl Window {
             focus_lost_path: SmallVec::new(),
             default_prevented: true,
             mouse_position,
+            deferred_file_drop: None,
             mouse_hit_test: HitTest::default(),
             modifiers,
             capslock,
@@ -5768,7 +5778,14 @@ impl Window {
         let old_modality = self.last_input_modality;
         self.last_input_modality = match &event {
             PlatformInput::KeyDown(_) => InputModality::Keyboard,
-            PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) => InputModality::Mouse,
+            PlatformInput::MouseMove(_)
+            | PlatformInput::MouseDown(_)
+            | PlatformInput::FileDrop(
+                FileDropEvent::Entered { .. }
+                | FileDropEvent::Pending { .. }
+                | FileDropEvent::Submit { .. }
+                | FileDropEvent::DeferSubmit { .. },
+            ) => InputModality::Mouse,
             PlatformInput::Touch(_) => InputModality::Touch,
             _ => self.last_input_modality,
         };
@@ -5780,6 +5797,21 @@ impl Window {
         cx.propagate_event = true;
         // Handlers may set this to true by calling `prevent_default`.
         self.default_prevented = false;
+
+        let event = match event {
+            PlatformInput::FileDrop(FileDropEvent::ResolveSubmit { paths }) => {
+                if let Some((position, layout)) = self.deferred_file_drop.take()
+                    && layout == self.invalidator.layout_update_count()
+                    && !cx.has_active_drag()
+                {
+                    self.begin_file_drag(position, paths, cx);
+                    PlatformInput::FileDrop(FileDropEvent::Submit { position })
+                } else {
+                    PlatformInput::FileDrop(FileDropEvent::ResolveSubmit { paths })
+                }
+            }
+            event => event,
+        };
 
         let event = match event {
             // Track the mouse position with our own state, since accessing the platform
@@ -5826,16 +5858,8 @@ impl Window {
             PlatformInput::FileDrop(file_drop) => match file_drop {
                 FileDropEvent::Entered { position, paths } => {
                     self.mouse_position = position;
-                    let source_window = self.handle.window_id();
-                    if !cx.restore_platform_drag(source_window) && cx.active_drag.is_none() {
-                        cx.active_drag = Some(AnyDrag {
-                            value: Arc::new(paths.clone()),
-                            view: cx.new(|_| paths).into(),
-                            cursor_offset: position,
-                            cursor_style: None,
-                            external_payload_source: None,
-                        });
-                    }
+                    self.deferred_file_drop = None;
+                    self.begin_file_drag(position, paths, cx);
                     PlatformInput::MouseMove(MouseMoveEvent {
                         position,
                         pressed_button: Some(MouseButton::Left),
@@ -5853,6 +5877,10 @@ impl Window {
                 FileDropEvent::Submit { position } => {
                     cx.activate(true);
                     self.mouse_position = position;
+                    self.deferred_file_drop = None;
+                    if self.invalidator.is_dirty() {
+                        self.draw(cx).clear(cx);
+                    }
                     PlatformInput::MouseUp(MouseUpEvent {
                         button: MouseButton::Left,
                         position,
@@ -5860,7 +5888,18 @@ impl Window {
                         click_count: 1,
                     })
                 }
+                FileDropEvent::DeferSubmit { position } => {
+                    self.mouse_position = position;
+                    if self.invalidator.is_dirty() {
+                        self.draw(cx).clear(cx);
+                    }
+                    self.deferred_file_drop =
+                        Some((position, self.invalidator.layout_update_count()));
+                    PlatformInput::FileDrop(FileDropEvent::DeferSubmit { position })
+                }
+                FileDropEvent::ResolveSubmit { .. } => PlatformInput::FileDrop(file_drop),
                 FileDropEvent::Exited => {
+                    self.deferred_file_drop = None;
                     if !cx.hand_restored_drag_to_platform(self.handle.window_id()) {
                         cx.active_drag.take();
                     }
@@ -5868,6 +5907,7 @@ impl Window {
                     PlatformInput::FileDrop(FileDropEvent::Exited)
                 }
                 FileDropEvent::Ended => {
+                    self.deferred_file_drop = None;
                     cx.end_platform_drag(self.handle.window_id());
                     self.refresh();
                     PlatformInput::FileDrop(FileDropEvent::Ended)
@@ -5925,6 +5965,18 @@ impl Window {
         DispatchEventResult {
             propagate: cx.propagate_event,
             default_prevented: self.default_prevented,
+        }
+    }
+
+    fn begin_file_drag(&self, position: Point<Pixels>, paths: crate::ExternalPaths, cx: &mut App) {
+        if !cx.restore_platform_drag(self.handle.window_id()) && cx.active_drag.is_none() {
+            cx.active_drag = Some(AnyDrag {
+                value: Arc::new(paths.clone()),
+                view: cx.new(|_| paths).into(),
+                cursor_offset: position,
+                cursor_style: None,
+                external_payload_source: None,
+            });
         }
     }
 
@@ -6248,6 +6300,19 @@ impl Window {
             self.context_stack(),
             cx,
         );
+        if cx.propagate_event && keystroke.key == "escape" {
+            let deferred = self.deferred_file_drop.take().is_some();
+            let receiving = cx
+                .active_drag
+                .as_ref()
+                .is_some_and(|drag| drag.value.is::<crate::ExternalPaths>());
+            if receiving {
+                cx.stop_active_drag(self);
+            }
+            if deferred || receiving {
+                cx.stop_propagation();
+            }
+        }
         if !cx.propagate_event {
             self.finish_dispatch_key_event(
                 event,

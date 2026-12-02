@@ -9,6 +9,7 @@ export const GATES = {
   check: [
     { name: 'catalog', run: ['pnpm', 'check:catalog'] },
     { name: 'lint', run: ['pnpm', 'lint'] },
+    { name: 'feed website marks', run: ['node', 'scripts/generate-feed-website-marks.mjs', '--check'] },
     { name: 'minicode phone lint', run: ['pnpm', '--filter', '@minicode/minicode-mobile', 'lint'] },
     { name: 'minibot phone lint', run: ['pnpm', '--filter', '@minicode/minibot-mobile', 'lint'] },
     { name: 'check script tests', run: ['node', '--test', 'scripts/check-code-standards.test.mjs', 'scripts/check-catalog.test.mjs', 'scripts/check-package-boundaries.test.mjs', 'scripts/check-theme-literals.test.mjs', 'scripts/check-monorepo-layout.test.mjs', 'scripts/check-native-source.test.mjs', 'scripts/crate-notices.test.mjs', 'scripts/expo-build-config.test.mjs', 'scripts/run-gate.test.mjs'] },

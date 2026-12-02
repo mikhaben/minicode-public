@@ -2,7 +2,7 @@ import { createContext, memo, useContext, useEffect, useMemo, useRef, useState }
 import { Dimensions, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { UITextView } from '@bsky.app/react-native-uitextview';
-import { BLOCK_SPACE, blockGap, codeScroll, markdownBlocks, segmentHighlight, createReplySplitter, useFileOpen, type FontAdvances, type MarkdownAlertKind, type MarkdownAlertProps, type MarkdownAround, type MarkdownCodeBlockProps, type MarkdownCodeLook, type MarkdownHeading, type MarkdownKit, type MarkdownPill, type MarkdownSegment, type MarkdownTextProps } from '@minicode/ui-native';
+import { BLOCK_SPACE, blockGap, codeScroll, markdownBlocks, segmentHighlight, createReplySplitter, useFeedLinkAppearance, useFileOpen, type FontAdvances, type MarkdownAlertKind, type MarkdownAlertProps, type MarkdownAround, type MarkdownCodeBlockProps, type MarkdownCodeLook, type MarkdownHeading, type MarkdownKit, type MarkdownPill, type MarkdownSegment, type MarkdownTextProps } from '@minicode/ui-native';
 import { type } from '../theme/type';
 import { colors, themed } from '../theme/tokens';
 import { Icon } from '../ui/Icon';
@@ -105,6 +105,7 @@ type SegmentProps = { segment: MarkdownSegment; gap: number; room: number; scale
 /** One top-level block of a reply; a streaming reply re-renders only the block that grows. */
 const Segment = memo(function Segment({ segment, gap, room, scale, onMenu }: SegmentProps) {
   const files = useFileOpen();
+  const feedLinks = useFeedLinkAppearance();
   if (segment.kind === 'code') return <CodeBlock lang={segment.lang ?? ''} code={segment.code ?? ''} highlighted={segmentHighlight(segment)} style={BLOCK_SPACE[gap]} />;
   const kit: MarkdownKit = {
     styles, pills, monoAdvance: MONO_ADVANCE,
@@ -116,6 +117,8 @@ const Segment = memo(function Segment({ segment, gap, room, scale, onMenu }: Seg
     check: <Icon name="check" size={type.body.fontSize} color={colors.accentInk} accessible={false} />,
     fileIcon: (_name, size) => <Icon name="file-text" size={size} color={colors.accent} accessible={false} />,
     onFile: files?.openReference,
+    feedLinkCwd: feedLinks?.cwd,
+    feedLinkInk: feedLinks?.colors.ink,
     CodeBlock,
     // An alert's 12 pt padding and 1 pt border on each side.
     alert: { inset: 2 * (12 + 1), Frame: Alert },

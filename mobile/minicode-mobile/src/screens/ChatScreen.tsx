@@ -3,11 +3,11 @@ import { AppState, StyleSheet, View, type LayoutChangeEvent, type LayoutRectangl
 import { KeyboardController, KeyboardStickyView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSharedValue } from 'react-native-reanimated';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { host } from '@minicode/host';
 import { machineStatus } from '../app/hostRuntime';
-import { FileOpenProvider } from '@minicode/ui-native';
+import { FeedLinkScope, FileOpenProvider, useFeedLinkScope } from '@minicode/ui-native';
 import { canEditLastTurn, fileFromReference, hostSessionBusy, isCompactingSession, lastUserTurnBlock, sentPlace, sessionDisplayTitle, sessionMascot, type BuiltinRun, type FilePreviewFile, type HarnessId, type SessionRow } from '@minicode/core';
 import type { ThemeTokens } from '@minicode/theme';
 import { isKnownBlock, type HostSession, type SessionSendParams, type WatchedSession, type WatchedTombstone } from '@minicode/protocol';
@@ -40,7 +40,7 @@ import { QueuedSendCard, useQueuedSends } from '../chat/OperationView';
 import { queuedSendProjected } from '@minicode/client';
 import { useChildStarts, useWatching } from '../data/agents';
 import { draftKey, operationKey, returnedKey } from '../data/commands';
-import { noteRecentMachine, useMachineState, type MachineKey } from '../data/machines';
+import { noteRecentMachine, useConnection, useMachineState, type MachineKey } from '../data/machines';
 import { usePrefs } from '../data/prefs';
 import { getSessionIndex, useIndexValue, useSessionIndex } from '../data/sessionIndex';
 import { chained, jsonEqual, whenIdle } from '../data/storeKit';
@@ -53,7 +53,7 @@ import { useNoteSources } from '../features/notes/useNoteSources';
 import { CommandKindsContext, useCommandKindsStore } from '../chat/CommandKinds';
 import { closeSheet, openSheet, openSheetUntilClosed, type SheetKind, type SheetProps, type SheetResult } from '../sheets/sheetContext';
 import { space } from '../theme/type';
-import { useStyles } from '../theme/ThemeProvider';
+import { useStyles, useTheme } from '../theme/ThemeProvider';
 import { BlurBand } from '../ui/BlurBand';
 import { floatBottom } from '../ui/Fab';
 import { LoadingState } from '../ui/LoadingState';
@@ -185,6 +185,10 @@ function ChatTranscript({ machineKey, sessionId, target, inputs, transcript, onO
   onOpenAgent: (row: SessionRow) => void; onOpenRun: (run: BuiltinRun) => void;
 }) {
   const styles = useStyles(makeStyles);
+  const theme = useTheme();
+  const focused = useIsFocused();
+  const linkColors = useMemo(() => ({ ink: theme.link, surface: theme.bg, open: theme.done, merged: theme.command, closed: theme.failed, draft: theme.textTertiary, running: theme.textSecondary }), [theme]);
+  const linkConnection = useConnection(machineKey);
   const transcriptTop = useScreenInsets().transcript;
   const state = useSessionSelector(machineKey, sessionId, value => value);
   const unreachable = useUnreachable(machineKey);
@@ -193,6 +197,8 @@ function ChatTranscript({ machineKey, sessionId, target, inputs, transcript, onO
   const [turnsOf] = useState(() => chained((session: HostSession['session'], previous: readonly Turn[] | undefined) => turnsOfSession(session, previous)));
   const value = retained(state);
   const all = useMemo(() => value ? turnsOf(value.session) : [], [turnsOf, value]);
+  const linkScope = useFeedLinkScope({ call: host.call, env: machineKey, sessionId, cwd: value?.session.cwd ?? '',
+    fileCwd: value?.session.worktreeCwd ?? value?.session.cwd, active: !!value && focused && linkConnection?.status.kind === 'open', colors: linkColors });
   const followUp = usePrefs().prefs.followUp;
   const running = !!value && (value.status === 'running' || !!value.session.busy);
   const { sent, waiting } = useSentTurns(machineKey, sessionId, all, value, !!value && sentPlace({
@@ -240,12 +246,12 @@ function ChatTranscript({ machineKey, sessionId, target, inputs, transcript, onO
   const synced = useSyncExternalStore(useCallback((listener: () => void) => subscribeSession(machineKey, sessionId, listener), [machineKey, sessionId]),
     () => sessionSynced(machineKey, sessionId));
   useStatusBanner(state.kind === 'error' && state.resyncing ? { tone: 'info', title: state.message, busy: true } : undefined);
-  if (value) return <View style={styles.state}>
+  if (value) return <View style={styles.state}><FeedLinkScope key={sessionId} value={linkScope}>
     <AgentPlacementContext.Provider value={placement}>
       <Transcript ref={transcript} sessionId={sessionId} turns={turns} editableId={editableId} notes={notes} inputs={inputs} headerInset={transcriptTop} heights={heights}
         {...(target === undefined ? {} : { target, synced, onTargetGone: messageGone })} footer={footer} {...(sent.length ? { sent: sent.at(-1)!.id } : {})} />
     </AgentPlacementContext.Provider>
-  </View>;
+  </FeedLinkScope></View>;
   // Nothing saved to show from a machine that cannot answer: the page says so, in place of the banner.
   return <View style={[styles.state, { paddingTop: transcriptTop }]}>
     {unreachable ? <Unreachable sessions machineKey={machineKey} machineName={unreachable.name} state={unreachable.state} />

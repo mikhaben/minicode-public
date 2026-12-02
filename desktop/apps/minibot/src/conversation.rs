@@ -8,6 +8,7 @@ use std::time::Duration;
 mod capture;
 mod foot;
 mod items;
+mod links;
 mod messages;
 mod place;
 mod preparation;
@@ -418,6 +419,7 @@ pub struct Conversation {
     documents: HashMap<String, Document>,
     markdown: Rc<MarkdownLook>,
     receipt_markdown: Rc<MarkdownLook>,
+    links: links::Links,
     previews: Previews,
     brief: bool,
     open_cards: Vec<CardKind>,
@@ -718,6 +720,7 @@ impl Conversation {
             selection_scopes: Rc::default(),
             markdown: Rc::new(MarkdownLook::minibot(minibot_tokens(cx))),
             receipt_markdown: Rc::new(receipt_look(minibot_tokens(cx))),
+            links: links::Links::default(),
             previews,
             brief: false,
             open_cards: Vec::new(),
@@ -834,6 +837,7 @@ impl Conversation {
 impl Render for Conversation {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.follow_look(cx);
+        self.links.follow(self.live.read(cx), cx.entity_id());
         if self.activation.is_none() {
             self.activation = Some(cx.observe_window_activation(
                 window,

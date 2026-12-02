@@ -235,7 +235,11 @@ impl Render for MiniApp {
                                 .child(crate::conversation::pane(&self.conversation)),
                         )
                         .child(dock)
-                        .child(crate::composer::drop_target(&self.composer, t)),
+                        .child(crate::composer::drop_target(
+                            &self.composer,
+                            px(HEADER_INSET + PILL_HEIGHT),
+                            cx,
+                        )),
                 }
             })
             .child(header)

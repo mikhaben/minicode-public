@@ -14,7 +14,7 @@ import { Markdown } from './Markdown';
 import { NoticeCard } from './NoticeCard';
 import { ImagePart, TasksPart, VisualPart } from './ReplyParts';
 import { RequestCard } from './RequestCard';
-import { MessagePress } from './MessageText';
+import { selectableMessage } from './MessageText';
 import { TurnFooter } from './TurnFooter';
 import { TurnNotices } from './TurnNotices';
 import { turnStatus, type AgentTurnView, type ReplyPart } from './turns';
@@ -48,7 +48,7 @@ export const AgentTurn = memo(function AgentTurn({ turn, noteId, inStepWith }: {
   return <View style={styles.turn}>
     {compaction && <FeedDivider testID="compaction">{compaction}</FeedDivider>}
     {turn.wake && !turn.continuation && <Text testID="wake" numberOfLines={1} style={styles.wake}>{wakeLine(turn.wake)}</Text>}
-    {turn.parts.length > 0 && <MessagePress>{parts}</MessagePress>}
+    {turn.parts.length > 0 && selectableMessage(parts)}
     <TurnAgents turnId={turn.id} />
     {!turn.continues && <>
       {turn.notices && <TurnNotices notices={turn.notices} />}

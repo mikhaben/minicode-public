@@ -98,16 +98,31 @@ pub struct TextLinkSpan {
     pub leading: Pixels,
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the caller owns layout, appearance and link actions"
+)]
 pub fn web_text_links(
     id: impl Into<ElementId>,
     child: AnyElement,
     layout: TextLayout,
     spans: Vec<TextLinkSpan>,
     look: &MarkdownLook,
+    references: Option<Rc<dyn super::LinkReferences>>,
     window: &Window,
     open: impl Fn(&str, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    controls(id.into(), child, layout, spans, look, window, true, open)
+    controls(
+        id.into(),
+        child,
+        layout,
+        spans,
+        look,
+        window,
+        true,
+        references,
+        open,
+    )
 }
 
 pub fn text_links(
@@ -119,7 +134,17 @@ pub fn text_links(
     window: &Window,
     open: impl Fn(&str, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    controls(id.into(), child, layout, spans, look, window, false, open)
+    controls(
+        id.into(),
+        child,
+        layout,
+        spans,
+        look,
+        window,
+        false,
+        None,
+        open,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -131,6 +156,7 @@ fn controls(
     look: &MarkdownLook,
     window: &Window,
     web_context_menu: bool,
+    references: Option<Rc<dyn super::LinkReferences>>,
     open: impl Fn(&str, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let font = window.text_style().font();
@@ -144,9 +170,11 @@ fn controls(
             .map(|span| TextLink {
                 range: span.range,
                 label: span.label,
+                forge: references
+                    .as_ref()
+                    .and_then(|references| references.forge(&span.target)),
                 target: Target::Link(span.target),
                 leading: span.leading,
-                forge: None,
             })
             .collect(),
         chip: look.inline_code,
@@ -159,9 +187,11 @@ fn controls(
         text_size: size,
         ring: look.link,
         always_underlined: look.link_underline,
+        paint_web_marks: false,
         handlers: Handlers {
             link: Some(std::rc::Rc::new(open)),
             web_context_menu,
+            references,
             ..Default::default()
         },
     }
@@ -180,6 +210,7 @@ pub(super) struct Controls {
     pub text_size: Pixels,
     pub ring: Hsla,
     pub always_underlined: bool,
+    pub paint_web_marks: bool,
     pub handlers: Handlers,
 }
 
@@ -359,6 +390,7 @@ impl Element for Controls {
                     if let (Target::Link(target), Some(references), Some(first)) =
                         (&link.target, &self.handlers.references, rectangles.first())
                         && link.leading > px(0.)
+                        && (self.paint_web_marks || link.forge.is_some())
                     {
                         if link.forge.is_some()
                             && rectangles.iter().any(|rect| rect.intersects(&shown))

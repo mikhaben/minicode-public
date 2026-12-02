@@ -1,8 +1,16 @@
 use super::*;
 use crate::settings::flow_tests::{Fixture, until};
 use gpui::{AppContext, TestAppContext};
-use minicode_connection::minicode_protocol::inbox::{self, GithubCheck};
+use minicode_connection::minicode_protocol::common::ForgeId;
+use minicode_connection::minicode_protocol::inbox::{
+    self, CheckState, GithubCheck, GithubChecks, InboxItem,
+};
+use minicode_ui::feed_links::{
+    RUNNING_REFRESH, STATUS_READS_AT_ONCE, StatusRead, request_status, work_item_status,
+};
+use minicode_ui::markdown::{LinkStatus, LinkTone};
 use serde_json::json;
+use std::{rc::Rc, time::Duration};
 
 const PR: &str = "https://github.com/minicode/minicode/pull/42";
 
@@ -185,7 +193,7 @@ fn a_fifth_status_read_waits_until_one_of_the_four_running_finishes(cx: &mut Tes
     assert_eq!(reads.reading(), STATUS_READS_AT_ONCE);
     for waiting in &previews[STATUS_READS_AT_ONCE..] {
         assert_eq!(
-            waiting.read_with(cx, |preview, _| preview.status_read),
+            waiting.read_with(cx, |preview, _| preview.test_status_read()),
             StatusRead::Queued
         );
     }
@@ -235,7 +243,7 @@ fn a_running_badge_reads_again_thirty_seconds_later_only_once_seen_and_then_sett
     let running = Some(LinkStatus {
         tone: LinkTone::Running,
     });
-    preview.update(cx, |preview, cx| preview.settle_status(Some(running), cx));
+    preview.update(cx, |preview, cx| preview.test_settle_status(running, cx));
     cx.executor()
         .advance_clock(RUNNING_REFRESH - Duration::from_secs(1));
     cx.run_until_parked();
@@ -265,7 +273,7 @@ fn a_running_badge_reads_again_thirty_seconds_later_only_once_seen_and_then_sett
     });
     assert_eq!(items.count(), 1);
     assert!(
-        preview.read_with(cx, |preview, _| preview._refresh.is_none()),
+        preview.read_with(cx, |preview, _| !preview.test_refreshing()),
         "a settled badge schedules no further reads"
     );
 }
@@ -313,8 +321,7 @@ mod capture {
                         reads.clone(),
                         cx,
                     );
-                    preview.status = tone.map(|tone| LinkStatus { tone });
-                    preview.status_read = StatusRead::Settled;
+                    preview.test_set_status(tone.map(|tone| LinkStatus { tone }));
                     preview
                 });
                 links.insert(url, preview);

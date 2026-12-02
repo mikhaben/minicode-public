@@ -257,7 +257,7 @@ fn orb_dots(opened: &mut Layered, orb: gpui::Bounds<gpui::Pixels>) -> usize {
 }
 
 #[gpui::test]
-fn the_risen_tide_hides_a_live_feed_orb_beneath_it(cx: &mut gpui::TestAppContext) {
+fn the_drop_light_covers_a_live_feed_orb_beneath_it(cx: &mut gpui::TestAppContext) {
     let mut opened = layered(cx);
     opened.cx.simulate_resize(gpui::size(px(800.), px(360.)));
     let long =
@@ -283,16 +283,19 @@ fn the_risen_tide_hides_a_live_feed_orb_beneath_it(cx: &mut gpui::TestAppContext
         "the orb sits in the bottom half: {orb:?}"
     );
     assert!(orb_dots(&mut opened, orb) > 0, "the live orb paints dots");
+    let files = tempfile::tempdir().expect("synthetic files");
+    let notes = files.path().join("notes.txt");
+    std::fs::write(&notes, "synthetic").expect("write fixture");
     opened.cx.simulate_event(gpui::FileDropEvent::Entered {
         position: orb.center(),
-        paths: gpui::ExternalPaths(vec![std::path::PathBuf::from("/synthetic/notes.txt")].into()),
+        paths: gpui::ExternalPaths(vec![notes].into()),
     });
     after(&mut opened, 1.);
     assert_eq!(
         opened
             .view
-            .read_with(opened.cx, |view, _| view.tide.stage()),
-        crate::composer::tide::Stage::Armed
+            .read_with(opened.cx, |view, cx| view.drop_light.read(cx).stage()),
+        minicode_ui::drop_light::Stage::Active
     );
     assert_eq!(
         orb_dots(&mut opened, orb),
@@ -394,6 +397,8 @@ fn capture_composer_overlays() {
         })
         .expect("close slash menu");
     app.run_until_parked();
+    let notes = out.join("synthetic-drop.txt");
+    std::fs::write(&notes, "synthetic").expect("write fixture");
     window
         .update(&mut app, |pane, window, cx| {
             let composer = pane.view.read(cx).composer.read(cx);
@@ -401,9 +406,7 @@ fn capture_composer_overlays() {
             window.dispatch_event(
                 gpui::PlatformInput::FileDrop(gpui::FileDropEvent::Entered {
                     position,
-                    paths: gpui::ExternalPaths(
-                        vec![std::path::PathBuf::from("/synthetic/file.txt")].into(),
-                    ),
+                    paths: gpui::ExternalPaths(vec![notes].into()),
                 }),
                 cx,
             );
@@ -416,7 +419,7 @@ fn capture_composer_overlays() {
     .expect("draw drop");
     app.capture_screenshot(window.into())
         .expect("drop capture")
-        .save(out.join("tide-over-live-orb.png"))
+        .save(out.join("drop-light-over-live-orb.png"))
         .expect("save");
 }
 

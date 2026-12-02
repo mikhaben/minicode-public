@@ -16,11 +16,10 @@ pub(crate) fn bubble(t: &MiniTokens) -> gpui::Div {
 
 pub(super) fn user_message(
     t: &MiniTokens,
-    text: &str,
+    text: Option<AnyElement>,
     attached: &[File],
     open: &OpenPhoto,
     cx: &App,
-    selection: (&minicode_ui::text_selection::Selection, SharedString),
 ) -> AnyElement {
     div()
         .relative()
@@ -41,20 +40,13 @@ pub(super) fn user_message(
                 open,
             ))
         })
-        .when(!text.is_empty(), |column| {
-            column.child(
-                bubble(t)
-                    .bg(t.user)
-                    .text_color(t.user_ink)
-                    .rounded_br(t.r_tail)
-                    .child(minicode_ui::text_selection::selectable_text(
-                        Some(selection.0),
-                        selection.1,
-                        text.to_owned().into(),
-                        gpui::StyledText::new(text.to_owned()),
-                    )),
-            )
-        })
+        .children(text.map(|text| {
+            bubble(t)
+                .bg(t.user)
+                .text_color(t.user_ink)
+                .rounded_br(t.r_tail)
+                .child(text)
+        }))
         .into_any_element()
 }
 
@@ -71,6 +63,7 @@ pub(super) fn bot_message(
     document: &Document,
     look: Rc<MarkdownLook>,
     selection: &minicode_ui::text_selection::Selection,
+    links: Rc<minicode_ui::feed_links::ReplyLinks>,
 ) -> AnyElement {
     div()
         .debug_selector({
@@ -86,6 +79,8 @@ pub(super) fn bot_message(
                 look,
             )
             .selectable(selection.clone(), format!("reply-{id}"))
+            .link_references(links)
+            .web_context_menu()
             .on_link(|url, _, cx| cx.open_url(url))
             .on_copy(|code, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(code.to_owned()))

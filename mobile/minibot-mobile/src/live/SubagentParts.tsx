@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View, type TextProps } from 'react-native';
 import { UITextView } from '@bsky.app/react-native-uitextview';
-import { textViewAccessibility } from '@minicode/ui-native';
+import { sentLinkContent, textViewAccessibility, useFeedLinkAppearance, useSentLinkRuns } from '@minicode/ui-native';
 import type { SessionRef } from '@minicode/client';
 import { harnessTitle, subagentModelName } from '@minicode/core';
 import { subagentSummary, type AgentStatusView, type SubagentRow } from '@minicode/minibot';
@@ -52,7 +52,13 @@ function StackedFace({ environmentId, row, settled }: { environmentId: string; r
 }
 /** What an agent was asked, under the face and name of the session that asked (round-6 opened run). */
 export function Asked({ face, name, text, actions }: { face: ReactNode; name: string; text: string; actions?: Pick<TextProps, 'accessibilityActions' | 'onAccessibilityAction'> }) {
-  return <View style={styles.brief}><View style={styles.from}>{face}<Text style={styles.fromText}>{name} asked</Text></View><UITextView selectable uiTextView {...textViewAccessibility(text, 'text', actions)} style={styles.briefText}>{text}</UITextView></View>;
+  return <View style={styles.brief}><View style={styles.from}>{face}<Text style={styles.fromText}>{name} asked</Text></View><SentText text={text} actions={actions} style={styles.briefText} /></View>;
+}
+export function SentText({ text, actions, style, ink = colors.ink }: { text: string; actions?: Pick<TextProps, 'accessibilityActions' | 'onAccessibilityAction'>; style: TextProps['style']; ink?: string }) {
+  const [runs] = useSentLinkRuns(useMemo(() => [text], [text]));
+  const feed = useFeedLinkAppearance() !== undefined;
+  const content = feed ? sentLinkContent(runs, UITextView, styles.link, ink) : text;
+  return <UITextView selectable uiTextView {...textViewAccessibility(content, 'text', actions)} style={style}>{content}</UITextView>;
 }
 export function SubagentRuntime({ harness, model, effort, stop }: { harness: string; model?: string; effort?: string; stop?: { disabled: boolean; onPress(): void } }) {
   return <View style={styles.foot}><View style={styles.runtime}><ProviderMark id={harness} size={16} /><Text numberOfLines={1} style={styles.runtimeText}>{[harnessTitle(harness), subagentModelName(model, []), effort && effort[0].toUpperCase() + effort.slice(1)].filter(Boolean).join(' · ')}</Text>
@@ -62,6 +68,7 @@ export function SubagentRuntime({ harness, model, effort, stop }: { harness: str
 
 // Round-6 sa.css and the desktop's Subagents.css: the phone pill, brief and runtime foot; Android targets use 48dp.
 const styles = themed(() => StyleSheet.create({
+  link: { textDecorationLine: 'underline' },
   pill: { alignSelf: 'flex-start', maxWidth: '100%', minHeight: Platform.OS === 'android' ? 48 : 44, marginTop: 2, borderRadius: 999, paddingLeft: 8, paddingRight: 12, gap: 8, flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line },
   attention: { borderColor: `${colors.attn}73` },
   stack: { flexDirection: 'row' },

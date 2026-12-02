@@ -3,14 +3,15 @@ use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::markdown::{LinkReferences, LinkStatus, LinkTone};
 use gpui::{App, Context, Entity, SharedString, WeakEntity, Window};
-use minicode_connection::minicode_protocol::common::ForgeId;
-use minicode_connection::minicode_protocol::inbox::{
+use minicode_connection::machines::{MachineId, Machines};
+use minicode_protocol::common::ForgeId;
+use minicode_protocol::inbox::{
     CheckState, GithubChecks, GithubPrChecksParams, InboxGithubPrChecks, InboxItem, InboxItemGet,
     InboxItemParams, ItemRef, WorkItemKind as InboxKind,
 };
-use minicode_connection::minicode_protocol::sessions::WorkItemKind;
-use minicode_ui::markdown::{LinkReferences, LinkStatus, LinkTone};
+use minicode_protocol::sessions::WorkItemKind;
 
 use super::GithubPreview;
 
@@ -18,7 +19,7 @@ pub const STATUS_READS_AT_ONCE: usize = 4;
 pub const RUNNING_REFRESH: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum StatusRead {
+pub enum StatusRead {
     #[default]
     Unread,
     Queued,
@@ -37,8 +38,8 @@ struct Slots {
 pub struct StatusReads(Rc<RefCell<Slots>>);
 
 impl StatusReads {
-    #[cfg(test)]
-    pub(crate) fn reading(&self) -> usize {
+    #[cfg(feature = "testing")]
+    pub fn reading(&self) -> usize {
         self.0.borrow().reading
     }
 
@@ -101,7 +102,7 @@ impl GithubPreview {
         }
         self.status_read = StatusRead::Loading;
         let pr = self.linked.kind == WorkItemKind::Pr;
-        let item = self.machine.request::<InboxItemGet>(
+        let item = self.request::<InboxItemGet>(
             InboxItemParams {
                 provider: ForgeId::new("github"),
                 item: ItemRef {
@@ -125,7 +126,7 @@ impl GithubPreview {
             let checks = match &item {
                 Some(item) if pr && item.state == "open" => {
                     match preview.update(cx, |preview, cx| {
-                        preview.machine.request::<InboxGithubPrChecks>(checks, cx)
+                        preview.request::<InboxGithubPrChecks>(checks, cx)
                     }) {
                         Ok(request) => request.await.ok(),
                         Err(_) => None,
@@ -142,7 +143,11 @@ impl GithubPreview {
         true
     }
 
-    fn settle_status(&mut self, read: Option<Option<LinkStatus>>, cx: &mut Context<Self>) {
+    pub(super) fn settle_status(
+        &mut self,
+        read: Option<Option<LinkStatus>>,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(status) = read {
             self.status = status;
         }
@@ -196,15 +201,64 @@ fn checks_tone(checks: &GithubChecks) -> Option<LinkTone> {
 }
 
 #[derive(Default)]
-pub struct ReplyLinks(RefCell<HashMap<String, Entity<GithubPreview>>>);
+pub struct ReplyLinks {
+    previews: RefCell<HashMap<String, Entity<GithubPreview>>>,
+    source: Option<Source>,
+}
+
+struct Source {
+    machine: (Entity<Machines>, MachineId),
+    cwd: String,
+    owner: gpui::EntityId,
+    reads: StatusReads,
+}
 
 impl ReplyLinks {
+    pub fn live(
+        machine: (Entity<Machines>, MachineId),
+        cwd: String,
+        owner: gpui::EntityId,
+    ) -> Self {
+        Self {
+            previews: RefCell::default(),
+            source: Some(Source {
+                machine,
+                cwd,
+                owner,
+                reads: StatusReads::default(),
+            }),
+        }
+    }
+
     pub fn insert(&self, url: String, preview: Entity<GithubPreview>) {
-        self.0.borrow_mut().insert(url, preview);
+        self.previews.borrow_mut().insert(url, preview);
     }
 
     fn preview(&self, target: &str) -> Option<Entity<GithubPreview>> {
-        self.0.borrow().get(target).cloned()
+        self.previews.borrow().get(target).cloned()
+    }
+
+    fn live_preview(&self, target: &str, cx: &mut App) -> Option<Entity<GithubPreview>> {
+        use gpui::AppContext as _;
+        let source = self.source.as_ref()?;
+        let item = minicode_display::github::parse_github_work_item_url(target)?;
+        let key = item.url.to_ascii_lowercase();
+        if let Some(preview) = self.preview(&key) {
+            return Some(preview);
+        }
+        let preview = cx.new(|cx| {
+            GithubPreview::new(
+                item,
+                source.cwd.clone(),
+                source.machine.clone(),
+                source.reads.clone(),
+                cx,
+            )
+        });
+        let owner = source.owner;
+        cx.observe(&preview, move |_, cx| cx.notify(owner)).detach();
+        self.insert(key, preview.clone());
+        Some(preview)
     }
 }
 
@@ -214,18 +268,22 @@ impl LinkReferences for ReplyLinks {
     }
 
     fn status(&self, target: &str, cx: &App) -> Option<LinkStatus> {
-        self.preview(target)?.read(cx).link_status()
+        let preview = if self.source.is_some() {
+            let item = minicode_display::github::parse_github_work_item_url(target)?;
+            self.preview(&item.url.to_ascii_lowercase())
+        } else {
+            self.preview(target)
+        };
+        preview?.read(cx).link_status()
     }
 
     fn seen(&self, target: &str, _: &mut Window, cx: &mut App) {
-        if let Some(preview) = self.preview(target)
+        if let Some(preview) = self
+            .preview(target)
+            .or_else(|| self.live_preview(target, cx))
             && preview.read(cx).wants_status()
         {
             cx.defer(move |cx| request_status(&preview, cx));
         }
     }
 }
-
-#[cfg(test)]
-#[path = "link_status_tests.rs"]
-mod tests;

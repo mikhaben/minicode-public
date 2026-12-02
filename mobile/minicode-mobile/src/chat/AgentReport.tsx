@@ -10,7 +10,7 @@ import { Icon } from '../ui/Icon';
 import { Mascot } from '../ui/Mascot';
 import { useChat } from './chatContext';
 import { Markdown } from './Markdown';
-import { MessagePress } from './MessageText';
+import { selectableMessage } from './MessageText';
 import { MessageBubble } from './MessageBubble';
 import { SignatureLine } from './SignatureLine';
 import { AgentPlacementContext } from './AgentRows';
@@ -52,7 +52,7 @@ function AgentReportRow({ message, queued }: { message: AgentMessage; queued: bo
 }
 
 export function ReportBody({ message }: { message: AgentMessage }) {
-  return <MessagePress><MessageBubble incoming><Markdown text={message.body} /></MessageBubble></MessagePress>;
+  return selectableMessage(<MessageBubble incoming><Markdown text={message.body} /></MessageBubble>);
 }
 
 const makeStyles = (theme: ThemeTokens) => StyleSheet.create({

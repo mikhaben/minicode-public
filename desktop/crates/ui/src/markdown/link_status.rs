@@ -1,5 +1,5 @@
 use gpui::{AnyElement, App, Hsla, SharedString, Window, div, prelude::*, px};
-use minicode_theme::Theme;
+use minicode_theme::{MiniTokens, Theme};
 
 use crate::forge_mark::forge_mark;
 use crate::icon::{HugeIcon, Icon, LucideIcon};
@@ -41,6 +41,16 @@ impl LinkTone {
             Self::Running => theme.text_secondary,
         }
     }
+
+    fn minibot_ink(self, theme: &MiniTokens) -> Hsla {
+        match self {
+            Self::Open => theme.ok,
+            Self::Merged => theme.tone1,
+            Self::Closed | Self::Failed => theme.attn,
+            Self::Draft => theme.ink3,
+            Self::Running => theme.ink2,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -62,7 +72,6 @@ pub(super) fn reference_mark(
     status: Option<LinkStatus>,
     cx: &App,
 ) -> AnyElement {
-    let theme = crate::theme(cx);
     let web = forge.is_none();
     let website_selector = website.map(|path| format!("markdown-link-website-{path}"));
     div()
@@ -96,12 +105,19 @@ pub(super) fn reference_mark(
             }
             (None, _) => Icon::new(HugeIcon::Globe, px(REFERENCE_ICON), ink).into_any_element(),
         })
-        .children(forge.and(status).map(|status| badge(status, theme)))
+        .children(forge.and(status).map(|status| badge(status, cx)))
         .into_any_element()
 }
 
-fn badge(status: LinkStatus, theme: &Theme) -> AnyElement {
+fn badge(status: LinkStatus, cx: &App) -> AnyElement {
     let selector = format!("markdown-link-status-{}", status.tone.name());
+    let (surface, ink) = match cx.try_global::<MiniTokens>() {
+        Some(theme) => (theme.bg, status.tone.minibot_ink(theme)),
+        None => {
+            let theme = crate::theme(cx);
+            (theme.bg, status.tone.ink(theme))
+        }
+    };
     div()
         .debug_selector(move || selector.clone())
         .absolute()
@@ -110,7 +126,7 @@ fn badge(status: LinkStatus, theme: &Theme) -> AnyElement {
         .size(px(BADGE + BADGE_RING * 2.))
         .rounded_full()
         .border(px(BADGE_RING))
-        .border_color(theme.bg)
-        .bg(status.tone.ink(theme))
+        .border_color(surface)
+        .bg(ink)
         .into_any_element()
 }

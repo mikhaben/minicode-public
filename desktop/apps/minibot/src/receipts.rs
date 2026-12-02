@@ -64,6 +64,7 @@ pub fn receipts(
     toggle: &Toggle,
     subagents: Option<&FeedSubagents>,
     selection: &minicode_ui::text_selection::Selection,
+    links: Rc<minicode_ui::feed_links::ReplyLinks>,
 ) -> AnyElement {
     div()
         .w_full()
@@ -126,6 +127,9 @@ pub fn receipts(
                                         look.clone(),
                                     )
                                     .selectable(selection.clone(), format!("{key}-markdown"))
+                                    .link_references(links.clone())
+                                    .web_context_menu()
+                                    .on_link(|url, _, cx| cx.open_url(url))
                                     .on_copy(|code, _, cx| {
                                         cx.write_to_clipboard(ClipboardItem::new_string(
                                             code.to_owned(),

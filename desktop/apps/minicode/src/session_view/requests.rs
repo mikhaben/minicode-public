@@ -82,7 +82,7 @@ impl SessionView {
                     self.machine.id == minicode_connection::machines::MachineId::local();
                 form.set_vocabulary(kinds, labels, cx);
                 if docked {
-                    form.hand_drops_to_tide();
+                    form.host_file_drops();
                 }
                 form
             });

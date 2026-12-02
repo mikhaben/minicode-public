@@ -90,11 +90,11 @@ pub async fn upload_answer(
 }
 
 impl QuestionForm {
-    pub(crate) fn hand_drops_to_tide(&mut self) {
-        self.tide_hosted = true;
+    pub(crate) fn host_file_drops(&mut self) {
+        self.file_drops_hosted = true;
     }
 
-    pub(crate) fn takes_tide_drop(&self) -> bool {
+    pub(crate) fn takes_file_drop(&self) -> bool {
         !self.disabled
             && self.current().is_some_and(|question| {
                 (question.options.is_empty() && question.allow_custom)
@@ -411,7 +411,7 @@ impl QuestionForm {
                     .child(self.render_attach(theme, cx))
                     .child(div().min_w_0().flex_1().children(limit)),
             )
-            .when(!self.disabled && !self.tide_hosted, |field| {
+            .when(!self.disabled && !self.file_drops_hosted, |field| {
                 field.child(drop)
             })
             .into_any_element()

@@ -5073,6 +5073,7 @@ dependencies = [
  "image",
  "lyon",
  "minicode-app-client",
+ "minicode-connection",
  "minicode-display",
  "minicode-markdown",
  "minicode-platform",

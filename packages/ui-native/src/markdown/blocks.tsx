@@ -1,9 +1,11 @@
 import { Fragment, type ComponentType, type ReactNode } from 'react';
-import { Linking, Pressable, Text as NativeText, View, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
+import { Pressable, Text as NativeText, View, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
+import { resolveWorkspaceFileReference } from '@minicode/core';
 import type Token from 'markdown-it/lib/token.mjs';
 import { highlightCode, type HighlightedLine, type HighlightKind } from './codeHighlight';
 import { fileRef } from './fileRef';
-import { blockGap, blockOf, OPENABLE, segmentTokens, type Block, type MarkdownSegment } from './segments';
+import { blockGap, blockOf, segmentTokens, type Block, type MarkdownSegment } from './segments';
+import { feedLinkPress, replyLinkMark } from './feedLinks';
 import { SideScroll } from './SideScroll';
 import { columnWidths, textWidth, type ColumnExtent, type FontAdvances } from './tableWidths';
 import { textViewAccessibility } from './textViewAccessibility';
@@ -50,6 +52,8 @@ export type MarkdownKit = {
   fileIcon: (name: string, size: number) => ReactNode;
   /** Opens a file reference that has a preview; without it a reference is only its pill. */
   onFile?: (reference: string) => void;
+  feedLinkCwd?: string;
+  feedLinkInk?: string;
   /** A paragraph that is only an image: the app's view of it, or nothing for its "[Image: alt]" text. */
   image?: (image: { src: string; alt: string }) => ReactNode | undefined;
   CodeBlock: ComponentType<MarkdownCodeBlockProps>;
@@ -160,8 +164,11 @@ function inline(nodes: readonly Node[], context: Context): ReactNode[] {
       case 'link_open': {
         const href = token.attrGet('href') ?? '';
         // A long press on a link is the message's, so it never opens the link once the finger lifts.
-        return <Text key={index} accessibilityRole="link" style={styles.link} onPress={OPENABLE.test(href) ? () => { void Linking.openURL(href); } : undefined}
-          onLongPress={context.kit.longPress}>{content}</Text>;
+        const { feedLinkCwd, onFile, longPress } = context.kit;
+        const file = feedLinkCwd === undefined || !onFile ? undefined : resolveWorkspaceFileReference(href, feedLinkCwd);
+        const onPress = file && onFile ? () => onFile(file.path) : feedLinkPress(href);
+        const link = <Text accessibilityRole="link" style={styles.link} onPress={onPress} onLongPress={longPress}>{content}</Text>;
+        return <Fragment key={index}>{replyLinkMark(href, !!file, context.kit.feedLinkInk)}{link}</Fragment>;
       }
       case 'image': return <Text key={index} style={styles.muted}>[Image: {token.content || 'unavailable'}]</Text>;
       default: return children.length ? <Text key={index}>{content}</Text> : context.kit.Text ? token.content : <NativeText key={index}>{token.content}</NativeText>;
